@@ -38,6 +38,7 @@ asm-unity-addon-tests/*
 asm-private-key.json
 
 # Other Solutions
+/vrc-avatar-settings-manager-tests/
 asm-unity-prefab-builder-addon/
 asm-unity-keygen/
 release/*

@@ -74,7 +74,7 @@ function createWindow(): void {
 }
 
 async function setupOSC(): Promise<boolean> {
-  const connection = await startOSC(log, reportOSCStartup, oscStartup.signal, async (client) => {
+  const connection = await startOSC(log, reportOSCStartup, oscStartup.signal, (client) => {
     if (!mainWindow || !asmStorage) throw new Error('App closed during OSC setup')
     const handler = new OSCHandler(log, mainWindow, avatarDB, client, asmStorage)
     const logMonitor = new VRChatLogMonitor(log, () => monitor.onNewLogFileFound())
@@ -92,14 +92,8 @@ async function setupOSC(): Promise<boolean> {
       handler.cleanup()
     }
 
-    try {
-      await monitor.start()
-    } catch (error) {
-      stop()
-      throw error
-    }
-
     return {
+      start: () => monitor.start(),
       handleMessage: (data) => {
         void monitor.handleOSCMessage(data).catch((error) => {
           log.error('Error handling OSC message:', error)

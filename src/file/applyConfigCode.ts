@@ -28,7 +28,7 @@ export async function applyConfigCode(
   skipUpload: boolean = false
 ): Promise<operationResultInterface | avatarDBInterface> {
   try {
-    let clipboardText = fileData ? fileData.trim() : clipboard.readText().trim()
+    let clipboardText = (fileData ?? clipboard.readText()).trim()
 
     // For if the person exported with Discord formatting but was pasted raw
     if (clipboardText.startsWith('```')) {
@@ -40,8 +40,8 @@ export async function applyConfigCode(
     }
 
     if (!clipboardText || !clipboardText.startsWith('ASM:v')) {
-      log.error('Invalid config code in clipboard')
-      return { success: false, message: 'Invalid config code in clipboard' }
+      log.error('Invalid config code')
+      return { success: false, message: 'Invalid config code' }
     }
 
     const parts = clipboardText.split(':')
@@ -141,7 +141,8 @@ export async function applyConfigCode(
 
     config.avatarId = currentAviId
 
-    if (config?.nsfw) {
+    let applyApproved = true
+    if (config.nsfw && !skipUpload) {
       const userResponse = await showDialogNoSound(
         ['Yes', 'No'],
         0,
@@ -150,9 +151,7 @@ export async function applyConfigCode(
         mainWindow
       )
 
-      if (userResponse.response !== 0) {
-        return { success: false, cancelled: true, message: 'Upload cancelled by user' }
-      }
+      applyApproved = userResponse.response === 0
     }
 
     log.info('Fetching avatar config for avatarId:', config.avatarId)
@@ -177,20 +176,18 @@ export async function applyConfigCode(
       log
     )
 
-    if (skipUpload) {
-      formattedDataConfig.uqid = config.uqid || ''
-      formattedDataConfig.name = config.name || new Date().toISOString()
-      formattedDataConfig.avatarName = config.avatarName || 'Unknown'
-      formattedDataConfig.nsfw = config.nsfw ? 1 : 0
-      formattedDataConfig.isPreset = config.isPreset ? 1 : 0
-      formattedDataConfig.presets = config.presets || {}
-      return formattedDataConfig
-    }
+    formattedDataConfig.uqid = config.uqid
+    formattedDataConfig.name = config.name
+    formattedDataConfig.avatarName = config.avatarName
+    formattedDataConfig.nsfw = config.nsfw ? 1 : 0
+    formattedDataConfig.isPreset = config.isPreset ? 1 : 0
+    formattedDataConfig.presets = config.presets
+    if (skipUpload) return formattedDataConfig
 
     const valuedParams = Array.isArray(formattedDataConfig.valuedParams)
       ? formattedDataConfig.valuedParams
       : []
-    const upload = applyConfig(log, valuedParams, OSC_CLIENT)
+    const applied = applyApproved && (await applyConfig(log, valuedParams, OSC_CLIENT))
 
     const saveRequest = await showDialogNoSound(
       ['Yes', 'No'],
@@ -201,24 +198,46 @@ export async function applyConfigCode(
     )
 
     if (saveRequest.response === 0) {
-      formattedDataConfig.uqid = config.uqid || ''
-      formattedDataConfig.name = config.name || new Date().toISOString()
-      formattedDataConfig.avatarName = config.avatarName || 'Unknown'
-      formattedDataConfig.nsfw = config.nsfw ? 1 : 0
-      formattedDataConfig.isPreset = config.isPreset ? 1 : 0
-      formattedDataConfig.presets = config.presets || {}
-      await saveConfig(
+      const saved = await saveConfig(
         log,
         avatarDB,
         formattedDataConfig,
         config.name,
-        config?.nsfw ? true : false,
+        config.nsfw,
         true,
         mainWindow
       )
+
+      if (!saved.success) {
+        return {
+          success: applied,
+          message: `${applied ? 'Config applied.' : 'Config was not applied.'} Save failed: ${saved.message || 'Unknown error'}`
+        }
+      }
+
+      if (!applyApproved) {
+        return {
+          success: false,
+          cancelled: true,
+          message: 'Config saved without applying it.'
+        }
+      }
+
+      return {
+        success: applied,
+        message: applied
+          ? 'Config applied and saved.'
+          : 'Config saved. Failed to apply config code.'
+      }
     }
 
-    const applied = await upload
+    if (!applyApproved) {
+      return {
+        success: false,
+        cancelled: true,
+        message: 'Config was neither applied nor saved.'
+      }
+    }
 
     log.info(`Upload: ${applied ? 'successful' : 'failed'}`)
 

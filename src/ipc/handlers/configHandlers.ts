@@ -79,8 +79,19 @@ export function configHandlers(context: ConfigHandlerContext): void {
         dataParsedConfig.toString()
       )
 
-      const applied = res && 'success' in res && res.success
-      return { name: '', match: false, error: applied ? '' : 'Failed to apply share code' }
+      if ('success' in res && (res.success || res.cancelled)) {
+        return {
+          name: '',
+          match: true,
+          message: res.message
+        }
+      }
+
+      return {
+        name: '',
+        match: false,
+        error: ('success' in res && res.message) || 'Failed to apply share code'
+      }
     }
     if (!dataParsedConfig.avatarId) {
       log.warn('Loaded config is missing ID')

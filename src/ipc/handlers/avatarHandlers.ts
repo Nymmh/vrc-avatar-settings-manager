@@ -39,10 +39,10 @@ export function avatarHandlers(context: AvatarHandlerContext): void {
       return
     }
 
-    const loadedAvatarJson = await loadAvatarConfig(log, mainWindow)
+    let loadedAvatarJson = await loadAvatarConfig(log, mainWindow)
 
     if (typeof loadedAvatarJson === 'string') {
-      const convertedConfig = await applyConfigCode(
+      loadedAvatarJson = await applyConfigCode(
         log,
         avatarDB,
         mainWindow,
@@ -51,14 +51,11 @@ export function avatarHandlers(context: AvatarHandlerContext): void {
         loadedAvatarJson,
         true
       )
+    }
+    if (loadedAvatarJson && 'success' in loadedAvatarJson) {
+      storage.setLoadedAvatarJson(null)
 
-      if ('success' in convertedConfig) {
-        storage.setLoadedAvatarJson(null)
-        return convertedConfig
-      }
-
-      storage.setLoadedAvatarJson(convertedConfig)
-      return convertedConfig
+      return loadedAvatarJson
     }
 
     storage.setLoadedAvatarJson(loadedAvatarJson)

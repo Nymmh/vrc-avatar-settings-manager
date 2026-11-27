@@ -12,7 +12,7 @@ export async function startOSC(
   log: Logger,
   report: (status: OSCStartupStatus) => void,
   signal: AbortSignal,
-  prepareReceiver: (client: Client) => Promise<OSCReceiver>
+  createReceiver: (client: Client) => OSCReceiver
 ): Promise<OSCConnection | null> {
   let attempt = 0
   let previousPort: number | undefined
@@ -67,10 +67,10 @@ export async function startOSC(
       server = await oscServer(log, port, signal)
       signal.throwIfAborted()
       client = oscClient(log)
-      receiver = await prepareReceiver(client)
-
-      signal.throwIfAborted()
+      receiver = createReceiver(client)
       server.on('message', receiver.handleMessage)
+      await receiver.start()
+      signal.throwIfAborted()
 
       const started = await oscQuery(log, signal, port)
       query = started.service

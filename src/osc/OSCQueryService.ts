@@ -1,9 +1,13 @@
 import http, { type IncomingMessage, type ServerResponse } from 'node:http'
 import type { AddressInfo } from 'node:net'
-import { getResponder, type Protocol, type CiaoService, type Responder } from '@homebridge/ciao'
+import type { Worker } from 'node:worker_threads'
 import type { Logger } from 'electron-log'
+import createDiscoveryWorker from './oscDiscoveryWorker?nodeWorker'
 
 const serviceName = 'Nymh-avatar-settings-manager'
+const discoveryTimeoutMs = 15_000
+const goodbyeTimeoutMs = 3_000
+const discoveryRetryMs = 5_000
 const extensions = {
   ACCESS: true,
   VALUE: true,
@@ -36,9 +40,9 @@ const attributes = new Set([
 
 export class OSCQueryService {
   private readonly server: http.Server
-  private responder?: Responder
-  private advertisement?: CiaoService
-  private advertising?: Promise<void>
+  private discovery?: Worker
+  private advertised = false
+  private discoveryRetry?: NodeJS.Timeout
   private starting?: Promise<void>
   private stopping?: Promise<void>
   private stopped = false
@@ -88,25 +92,71 @@ export class OSCQueryService {
     }
 
     if (this.stopped) throw new Error('OSCQuery startup cancelled')
+    await this.advertise()
+  }
 
-    this.responder = getResponder()
-    this.advertisement = this.responder.createService({
-      name: serviceName,
-      type: 'oscjson',
-      port: this.port,
-      protocol: 'tcp' as Protocol,
-      hostname: `${serviceName}._oscjson._tcp`
+  private async advertise(): Promise<void> {
+    const worker = createDiscoveryWorker({
+      workerData: {
+        name: serviceName,
+        type: 'oscjson',
+        port: this.port,
+        protocol: 'tcp',
+        hostname: `${serviceName}._oscjson._tcp`
+      }
     })
-    this.advertising = this.advertisement.advertise()
+    this.discovery = worker
+    this.advertised = false
+    let timer: NodeJS.Timeout | undefined
 
-    await this.advertising
+    try {
+      await new Promise<void>((resolve, reject) => {
+        const onReady = (): void => {
+          if (this.stopped) return
+          this.advertised = true
+          resolve()
+        }
+        const fail = (error: unknown): void => {
+          worker.off('message', onReady)
+          reject(error)
+        }
 
-    if (this.stopped) throw new Error('OSCQuery startup cancelled')
+        worker.once('message', onReady)
+        timer = setTimeout(
+          () => fail(new Error('OSCQuery discovery timed out')),
+          discoveryTimeoutMs
+        )
+
+        worker.on('error', (error) => {
+          if (this.advertised) this.log.error('OSCQuery discovery error:', error)
+          fail(error)
+        })
+
+        worker.once('exit', (code) => {
+          this.discovery = undefined
+
+          const error = new Error(
+            this.stopped
+              ? 'OSCQuery startup cancelled'
+              : `OSCQuery discovery exited with code ${code}`
+          )
+
+          if (this.advertised && !this.stopped) {
+            this.log.error(error.message)
+            this.scheduleDiscoveryRetry()
+          }
+          fail(error)
+        })
+      })
+    } finally {
+      clearTimeout(timer)
+    }
   }
 
   stop(): Promise<void> {
     if (this.stopping) return this.stopping
     this.stopped = true
+    clearTimeout(this.discoveryRetry)
     this.rejectBind?.(new Error('OSCQuery startup cancelled'))
     this.stopping = Promise.all([
       new Promise<void>((resolve, reject) => {
@@ -122,12 +172,42 @@ export class OSCQueryService {
     return this.stopping
   }
 
+  private scheduleDiscoveryRetry(): void {
+    if (this.stopped || this.discoveryRetry) return
+
+    this.discoveryRetry = setTimeout(async () => {
+      this.discoveryRetry = undefined
+      try {
+        await this.advertise()
+      } catch (error) {
+        if (this.stopped) return
+
+        this.log.error('OSCQuery discovery retry failed:', error)
+        await this.stopDiscovery()
+        this.scheduleDiscoveryRetry()
+      }
+    }, discoveryRetryMs)
+  }
+
   private async stopDiscovery(): Promise<void> {
-    await this.advertising?.catch(() => {})
+    const worker = this.discovery
+    if (!worker) return
+    if (!this.advertised) {
+      await worker.terminate()
+      return
+    }
+
+    const exit = new Promise<void>((resolve) => worker.once('exit', () => resolve()))
+    const timer = setTimeout(() => {
+      this.log.warn('OSCQuery goodbye timed out. Stopping discovery worker.')
+
+      void worker.terminate()
+    }, goodbyeTimeoutMs)
     try {
-      await this.advertisement?.destroy()
+      worker.postMessage('stop')
+      await exit
     } finally {
-      await this.responder?.shutdown()
+      clearTimeout(timer)
     }
   }
 

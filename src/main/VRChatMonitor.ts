@@ -1,9 +1,15 @@
 import { BrowserWindow } from 'electron'
 import { Logger } from 'electron-log'
 import { isVRChatRunning } from '../helpers/isVRChatRunning'
-import { ASMStorage } from './ASMStorage'
+import {
+  ASMStorage,
+  MAX_PENDING_CHANGES,
+  MAX_PARAMETER_NAME_LENGTH,
+  MAX_PARAMETER_STRING_LENGTH
+} from './ASMStorage'
 import { VRChatLogMonitor } from '../file/getVRChatLog'
 import { OSCHandler } from '../osc/oscHandler'
+import { isDuplicateAvatarChange } from '../osc/isDuplicateAvatarChange'
 import type { OSCStartupStatus } from '../types/osc'
 
 export class VRChatMonitor {
@@ -15,6 +21,18 @@ export class VRChatMonitor {
   private isCheckingAvatarId: boolean = false
   private avatarPollingGeneration: number = 0
   private oscConnectedAt: number | null = null
+  private pendingOSC: {
+    packets: Map<
+      string,
+      {
+        data: unknown[]
+        receivedAt: number
+        confirmsConnection: boolean
+      }
+    >
+    avatarId: string | null
+    avatarChangedAt: number
+  } | null = null
   private oscWaitTimeout: NodeJS.Timeout | null = null
   private connectionAttempt: number = 0
   private readonly POLL_INTERVAL = 5000 // 5 seconds
@@ -41,8 +59,7 @@ export class VRChatMonitor {
     this.log.info(`Initial VRChat status: ${this.isRunning ? 'running' : 'not running'}`)
 
     if (this.isRunning) {
-      this.waitForOSC()
-      this.vrchatLog.start()
+      void this.startSession()
     } else {
       this.reportWaitingForVRChat()
     }
@@ -62,19 +79,19 @@ export class VRChatMonitor {
 
     try {
       const currentStatus = await isVRChatRunning()
-      if (this.vrchatCheckSkipped || this.isRunning === currentStatus) return
+      if (!this.checkInterval || this.vrchatCheckSkipped || this.isRunning === currentStatus) return
 
       this.isRunning = currentStatus
 
       if (currentStatus) {
         this.log.info('VRChat started')
-        this.waitForOSC()
-        this.vrchatLog.start()
+        void this.startSession()
       } else {
         this.log.info('VRChat closed - cleaning up data')
         this.stopAvatarIdPolling()
         this.clearOSCWait()
         this.oscConnectedAt = null
+        this.pendingOSC = null
         this.storage.cleanState()
         this.vrchatLog.stop()
         this.reportWaitingForVRChat()
@@ -99,6 +116,7 @@ export class VRChatMonitor {
     this.stopAvatarIdPolling()
     this.clearOSCWait()
     this.oscConnectedAt = null
+    this.pendingOSC = null
     this.vrchatLog.stop()
     this.log.info('VRChat monitor stopped')
   }
@@ -113,10 +131,39 @@ export class VRChatMonitor {
     this.vrchatCheckSkipped = true
     this.isRunning = true
     this.log.info('VRChat check skipped by user. Assuming VRChat is running until the app closes.')
-    this.waitForOSC()
-    this.vrchatLog.start()
+    void this.startSession()
 
     return true
+  }
+
+  private async startSession(): Promise<void> {
+    const pending = this.pendingOSC
+
+    try {
+      this.waitForOSC()
+      await this.vrchatLog.start()
+
+      if (!pending) return
+
+      for (const [address, packet] of pending.packets) {
+        if (this.pendingOSC !== pending) return
+
+        pending.packets.delete(address)
+
+        const logCreatedAt = this.vrchatLog.getCurrentLog()?.createdAt
+
+        if (logCreatedAt && packet.receivedAt < logCreatedAt.getTime()) continue
+        if (!packet.confirmsConnection && this.oscConnectedAt === null) continue
+
+        await this.dispatchOSCMessage(packet.data, packet.receivedAt).catch((error) =>
+          this.log.error('Error handling OSC message:', error)
+        )
+      }
+    } catch (error) {
+      this.log.error('Error starting VRChat session:', error)
+    } finally {
+      if (this.pendingOSC === pending) this.pendingOSC = null
+    }
   }
 
   private clearOSCWait(): void {
@@ -158,25 +205,71 @@ export class VRChatMonitor {
   }
 
   async handleOSCMessage(data: unknown[]): Promise<void> {
-    if (!this.isRunning || !Array.isArray(data)) return
-    if (this.oscConnectedAt === null) {
+    if (!Array.isArray(data)) return
+    if (this.oscConnectedAt === null || this.pendingOSC) {
       const [address, payload] = data
       const isAvatarChange =
         address === '/avatar/change' &&
         typeof payload === 'string' &&
         /^avtr_[a-zA-Z0-9_-]+$/.test(payload)
 
-      const isParameter =
-        typeof address === 'string' &&
-        address.startsWith('/avatar/parameters/') &&
-        address.length > '/avatar/parameters/'.length &&
-        (typeof payload === 'boolean' ||
+      if (
+        typeof address !== 'string' ||
+        !(
+          typeof payload === 'boolean' ||
           typeof payload === 'string' ||
-          (typeof payload === 'number' && Number.isFinite(payload)))
+          (typeof payload === 'number' && Number.isFinite(payload))
+        )
+      )
+        return
 
-      if (!isAvatarChange && !isParameter) return
+      const isParameter =
+        address.startsWith('/avatar/parameters/') && address.length > '/avatar/parameters/'.length
+      const confirmsConnection = isAvatarChange || isParameter
 
-      this.oscConnectedAt = Date.now()
+      if (
+        !confirmsConnection &&
+        (!this.pendingOSC?.avatarId || address === '/avatar/change' || !address.startsWith('/'))
+      )
+        return
+
+      if (!this.isRunning || this.pendingOSC) {
+        if (
+          address.length > MAX_PARAMETER_NAME_LENGTH + '/avatar/parameters/'.length ||
+          (typeof payload === 'string' && payload.length > MAX_PARAMETER_STRING_LENGTH)
+        )
+          return
+
+        const receivedAt = Date.now()
+        const pending = (this.pendingOSC ??= {
+          packets: new Map(),
+          avatarId: null,
+          avatarChangedAt: 0
+        })
+
+        if (isAvatarChange) {
+          if (
+            !isDuplicateAvatarChange(payload, receivedAt, pending.avatarId, pending.avatarChangedAt)
+          ) {
+            pending.packets.clear()
+            pending.avatarId = payload
+            pending.avatarChangedAt = receivedAt
+          }
+        } else {
+          pending.packets.delete(address)
+        }
+        if (pending.packets.size < MAX_PENDING_CHANGES || pending.packets.has(address)) {
+          pending.packets.set(address, { data: [address, payload], receivedAt, confirmsConnection })
+        }
+        return
+      }
+    }
+    await this.dispatchOSCMessage(data)
+  }
+
+  private async dispatchOSCMessage(data: unknown[], receivedAt?: number): Promise<void> {
+    if (this.oscConnectedAt === null) {
+      this.oscConnectedAt = receivedAt ?? Date.now()
       this.clearOSCWait()
       this.reportOSCStatus({
         state: 'ready',
@@ -185,7 +278,7 @@ export class VRChatMonitor {
       })
     }
 
-    await this.oscHandler.handleMessage(data)
+    await this.oscHandler.handleMessage(data, receivedAt)
     if (this.isRunning && !this.storage.hasOscAvatarId()) this.startAvatarIdPolling()
   }
 

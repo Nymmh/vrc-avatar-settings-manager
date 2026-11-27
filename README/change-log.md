@@ -22,6 +22,9 @@
 - Fixed database updates and saves sometimes leaving partial changes on fail
 - Fixed database race conditions
 - Fixed database version compatibility
+- Will now early buffer avatar and parameter updates while checking if VRC is running
+- OSC will now restart on the same port if it crashes
+- Some fixes for loading and saving with share codes
 
 # Version 1.1.4 - 2026-09-25
 
