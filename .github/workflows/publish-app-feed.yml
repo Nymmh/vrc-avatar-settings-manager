@@ -58,9 +58,6 @@ jobs:
           corepack prepare pnpm@10.34.5 --activate
           pnpm install --frozen-lockfile --ignore-scripts
 
-      - name: Test the App feed
-        run: pnpm test:app-updates
-
       - name: Download metadata from the current Electron release
         shell: bash
         run: |
@@ -83,6 +80,15 @@ jobs:
           fi
           node scripts/prepare-app-feed.mjs "$RUNNER_TEMP/release.json" \
             "$RUNNER_TEMP/app-metadata" "$RUNNER_TEMP/app-site" "${args[@]}"
+
+      - name: Verify the Windows installer against the generated feed
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh release download "$APP_TAG" --repo "$GITHUB_REPOSITORY" \
+            --pattern '*.exe' --dir "$RUNNER_TEMP/app-installers"
+          node scripts/verify-windows-feed.mjs "$RUNNER_TEMP/app-site/updates/app/latest.yml" \
+            "$RUNNER_TEMP/app-installers"
 
       - name: Configure Pages
         uses: actions/configure-pages@v5
