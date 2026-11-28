@@ -130,7 +130,7 @@ export const REGEX_EXCLUDED = [
   /^(?:\/avatar\/parameters\/)?VF[ _]?\d+(?:\.\d+)*[_/]ScaleFactor_b$/,
   /^(?:\/avatar\/parameters\/)?VF[ _]?\d+(?:\.\d+)*[_/]ScaleFactorDiff$/,
   /^(?:\/avatar\/parameters\/)?VF[ _]\d+(?:\.\d+)*$/,
-  /^(?:\/avatar\/parameters\/)?VF_\d+(?:\.\d+)*[a-z]/,
+  /^(?:\/avatar\/parameters\/)?VF_(?![A-Za-z0-9]{8}_)\d+(?:\.\d+)*[a-z]/,
   /^(?:\/avatar\/parameters\/)?VF_\d+(?:\.\d+)*_One$/,
   /^(?:\/avatar\/parameters\/)?VF_\d+(?:\.\d+)*_True$/,
   /^(?:\/avatar\/parameters\/)?VFH\/Version/,

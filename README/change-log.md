@@ -25,6 +25,7 @@
 - Will now early buffer avatar and parameter updates while checking if VRC is running
 - OSC will now restart on the same port if it crashes
 - Some fixes for loading and saving with share codes
+- Fixed saved toggles not restoring after VRCFury changed prefixes
 
 # Version 1.1.4 - 2026-09-25
 
