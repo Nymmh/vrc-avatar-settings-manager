@@ -1,4 +1,3 @@
-import { isVRChatRunning } from '../../helpers/isVRChatRunning'
 import { handleIpc } from '../handleIpc'
 import { app, BrowserWindow, shell } from 'electron'
 import { Logger } from 'electron-log'
@@ -37,7 +36,8 @@ interface appHandlersContext {
 
 export function appHandlers(context: appHandlersContext): void {
   const { avatarDB, getMainWindow, dataFolder } = context
-  handleIpc('isVRChatRunning', () => isVRChatRunning())
+  // Dont hook isVRCRunning here
+  // Hook it in the index
   handleIpc('appVersion', () => {
     context.log.info('Fetching app version...')
     return app.getVersion()

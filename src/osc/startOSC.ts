@@ -84,7 +84,15 @@ export async function startOSC(
 
       if (signal.aborted) return null
 
-      log.error(`OSC startup attempt ${attempt} failed:`, error)
+      let operation = 'OSC startup'
+      if (error instanceof Error && 'syscall' in error) {
+        if (!server && error.syscall === 'bind')
+          operation = `OSC UDP bind on 0.0.0.0:${previousPort}`
+        if (server && error.syscall === 'listen')
+          operation = `OSCQuery TCP bind on 0.0.0.0:${previousPort}`
+      }
+
+      log.error(`${operation} failed (attempt ${attempt}):`, error)
       const message = `Could not start OSC. Retrying on a different port in 5 seconds (attempt ${attempt}).`
       log.info(message)
 

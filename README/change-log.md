@@ -26,6 +26,7 @@
 - OSC will now restart on the same port if it crashes
 - Some fixes for loading and saving with share codes
 - Fixed saved toggles not restoring after VRCFury changed prefixes
+- Fixed the app reporting that VRC closed when the windows process failed or timed out
 
 # Version 1.1.4 - 2026-09-25
 

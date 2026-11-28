@@ -13,11 +13,11 @@ import { isDuplicateAvatarChange } from '../osc/isDuplicateAvatarChange'
 import type { OSCStartupStatus } from '../types/osc'
 
 export class VRChatMonitor {
-  private isRunning: boolean = false
+  private isRunning: boolean | null = null
   private vrchatCheckSkipped: boolean = false
   private checkInterval: NodeJS.Timeout | null = null
   private avatarPollingInterval: NodeJS.Timeout | null = null
-  private isCheckingStatus: boolean = false
+  private processCheck: AbortController | null = null
   private isCheckingAvatarId: boolean = false
   private avatarPollingGeneration: number = 0
   private oscConnectedAt: number | null = null
@@ -47,46 +47,43 @@ export class VRChatMonitor {
     private reportOSCStatus: (status: OSCStartupStatus) => void
   ) {}
 
-  async start(): Promise<void> {
+  async start(shutdown?: AbortSignal): Promise<void> {
     this.log.info('Starting VRChat monitor...')
 
-    if (this.checkInterval) {
-      clearInterval(this.checkInterval)
-      this.checkInterval = null
-    }
-
-    this.isRunning = await isVRChatRunning()
-    this.log.info(`Initial VRChat status: ${this.isRunning ? 'running' : 'not running'}`)
-
-    if (this.isRunning) {
-      void this.startSession()
-    } else {
-      this.reportWaitingForVRChat()
-    }
-
-    this.mainWindow.webContents.send('vrchat-status-changed', { isRunning: this.isRunning })
+    if (this.checkInterval) this.stop()
+    if (shutdown?.aborted) return
     this.checkInterval = setInterval(() => {
-      void this.checkStatus()
+      void this.checkStatus(false, shutdown)
     }, this.POLL_INTERVAL)
+    await this.checkStatus(true, shutdown)
   }
 
-  private async checkStatus(): Promise<void> {
-    if (this.isCheckingStatus || this.vrchatCheckSkipped) {
+  private async checkStatus(initial: boolean, shutdown?: AbortSignal): Promise<void> {
+    if (this.processCheck || this.vrchatCheckSkipped || shutdown?.aborted) {
       return
     }
 
-    this.isCheckingStatus = true
+    const check = new AbortController()
+    this.processCheck = check
+    const signal = shutdown ? AbortSignal.any([shutdown, check.signal]) : check.signal
 
     try {
-      const currentStatus = await isVRChatRunning()
-      if (!this.checkInterval || this.vrchatCheckSkipped || this.isRunning === currentStatus) return
+      const currentStatus = await isVRChatRunning(signal, this.log)
+      if (signal.aborted || this.vrchatCheckSkipped) return
+      if (currentStatus === null) {
+        if (initial) this.reportWaitingForVRChat()
+        return
+      }
+
+      const previousStatus = this.isRunning
+      if (previousStatus === currentStatus) return
 
       this.isRunning = currentStatus
 
       if (currentStatus) {
         this.log.info('VRChat started')
         void this.startSession()
-      } else {
+      } else if (previousStatus === true) {
         this.log.info('VRChat closed - cleaning up data')
         this.stopAvatarIdPolling()
         this.clearOSCWait()
@@ -95,18 +92,22 @@ export class VRChatMonitor {
         this.storage.cleanState()
         this.vrchatLog.stop()
         this.reportWaitingForVRChat()
+      } else if (initial) {
+        this.reportWaitingForVRChat()
       }
 
       this.mainWindow.webContents.send('vrchat-status-changed', { isRunning: currentStatus })
     } catch (error) {
       this.log.error('Error checking VRChat status:', error)
     } finally {
-      this.isCheckingStatus = false
+      if (this.processCheck === check) this.processCheck = null
     }
   }
 
   stop(): void {
-    this.isRunning = false
+    this.processCheck?.abort()
+    this.processCheck = null
+    this.isRunning = null
     this.vrchatCheckSkipped = false
     if (this.checkInterval) {
       clearInterval(this.checkInterval)
@@ -122,13 +123,14 @@ export class VRChatMonitor {
   }
 
   getStatus(): boolean {
-    return this.isRunning
+    return this.isRunning === true
   }
 
   skipVRChatCheck(): boolean {
     if (this.isRunning || !this.checkInterval) return false
 
     this.vrchatCheckSkipped = true
+    this.processCheck?.abort()
     this.isRunning = true
     this.log.info('VRChat check skipped by user. Assuming VRChat is running until the app closes.')
     void this.startSession()
@@ -194,6 +196,9 @@ export class VRChatMonitor {
 
     this.oscWaitTimeout = setTimeout(() => {
       this.oscWaitTimeout = null
+      this.log.warn(
+        `No OSC response from VRC after ${this.OSC_WAIT_TIMEOUT / 1000} seconds (attempt ${this.connectionAttempt}). Still waiting...`
+      )
       this.reportOSCStatus({
         state: 'failed',
         attempt: this.connectionAttempt,

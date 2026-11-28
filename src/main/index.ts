@@ -16,6 +16,7 @@ import { ipcHandlers } from '../ipc/handlers/ipcHandler'
 import { deleteOldLog } from '../file/deleteOldLog'
 import { update } from './update'
 import { VRChatMonitor } from './VRChatMonitor'
+import { isVRChatRunning } from '../helpers/isVRChatRunning'
 import { VRChatLogMonitor } from '../file/getVRChatLog'
 
 let mainWindow: BrowserWindow | null = null
@@ -93,7 +94,7 @@ async function setupOSC(): Promise<boolean> {
     }
 
     return {
-      start: () => monitor.start(),
+      start: () => monitor.start(oscStartup.signal),
       handleMessage: (data) => {
         void monitor.handleOSCMessage(data).catch((error) => {
           log.error('Error handling OSC message:', error)
@@ -125,6 +126,11 @@ app.whenReady().then(async () => {
     getOSCClient: () => oscConnection?.client ?? null,
     dataFolder
   })
+  handleIpc(
+    'isVRChatRunning',
+    async () =>
+      (await isVRChatRunning(oscStartup.signal, log)) ?? vrchatMonitor?.getStatus() ?? false
+  )
   handleIpc('skipVRChatCheck', (event) => {
     if (event.sender !== mainWindow?.webContents) return false
     return vrchatMonitor?.skipVRChatCheck() ?? false
