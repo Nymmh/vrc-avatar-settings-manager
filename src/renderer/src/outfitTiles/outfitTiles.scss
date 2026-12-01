@@ -1,0 +1,1003 @@
+// Look of the outfit tiles. Every class starts with ot-. The surface colors come from the app's variables,
+// with fallbacks; badges, rings, popovers and the current page have colors of their own.
+
+.ot {
+  --ot-text: var(--color--primary-a2, #bfc9d6);
+  --ot-bright: #dfe7f0;
+  --ot-accent: var(--color--primary-a3, #7eb5fc);
+  --ot-count: var(--color--primary-a5, #072a42);
+  --ot-button: var(--color--gradient-button, linear-gradient(135deg, #3f5166 0%, #2f5a91 100%));
+  --ot-select: var(--color--gradient-select, linear-gradient(135deg, #4a5d75 0%, #3f5166 100%));
+  --ot-glass: var(--color--card-glass-bg, rgba(20, 20, 30, 0.2));
+  --ot-line: var(--color--card-glass-border, rgba(255, 255, 255, 0.08));
+  --ot-green: #35e845;
+  --ot-dark: #05080a;
+  --ot-update: #8a4000;
+  --ot-delete: #a3152f;
+
+  background: var(--ot-glass);
+  border: 1px solid var(--ot-line);
+  border-radius: 12px;
+  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.4);
+  box-sizing: border-box;
+  color: var(--ot-text);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  height: 100%;
+  min-width: 0;
+  overflow: hidden;
+  padding: 12px;
+  position: relative;
+  width: 100%;
+}
+
+// plain starting point, at no specificity, for hosts without a reset
+:where(.ot *) {
+  box-sizing: border-box;
+}
+
+:where(.ot button, .ot input) {
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  margin: 0;
+}
+
+.ot-ctl {
+  background: var(--ot-select);
+  border: 1px solid transparent;
+  border-radius: 8px;
+  color: var(--ot-bright);
+  cursor: pointer;
+  font-size: 0.85rem;
+  font-weight: 600;
+  height: 34px;
+  text-align: center;
+
+  &:hover:not(:disabled) {
+    border-color: var(--ot-accent);
+  }
+
+  &:disabled {
+    cursor: default;
+    opacity: 0.35;
+  }
+}
+
+.ot-ctl,
+.ot-header__clear,
+.ot-color__swatch,
+.ot-menu__item,
+.ot-layouts__item,
+.ot-color__native {
+  &:focus-visible {
+    outline: 2px solid #fff;
+    outline-offset: 1px;
+  }
+}
+
+.ot-icon {
+  display: block;
+  fill: none;
+  flex: none;
+  height: 17px;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 2;
+  width: 17px;
+
+  &--more {
+    stroke-width: 3.5;
+  }
+
+  &--prev,
+  &--next {
+    height: 22px;
+    stroke-width: 2.4;
+    width: 22px;
+  }
+}
+
+.ot-thumb {
+  display: block;
+
+  path {
+    fill: #bfd6f3;
+  }
+}
+
+.ot-sr {
+  clip-path: inset(50%);
+  height: 1px;
+  overflow: hidden;
+  position: absolute;
+  width: 1px;
+}
+
+// ---------- header ----------
+.ot-header {
+  align-items: center;
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  gap: 10px;
+
+  &__title {
+    color: inherit;
+    font-size: 1.05rem;
+    font-weight: 700;
+    margin: 0;
+    white-space: nowrap;
+  }
+
+  &__count {
+    background: var(--ot-count);
+    border-radius: 999px;
+    font-size: 0.8rem;
+    font-weight: 700;
+    padding: 2px 9px;
+    white-space: nowrap;
+  }
+
+  &__searchbox {
+    flex: 1 1 90px;
+    min-width: 90px;
+    position: relative;
+  }
+
+  &__search {
+    background: var(--ot-select);
+    border: 1px solid transparent;
+    border-radius: 8px;
+    color: var(--ot-bright);
+    cursor: text;
+    font-size: 0.88rem;
+    height: 34px;
+    outline: none;
+    padding: 0 30px 0 11px;
+    width: 100%;
+
+    &::placeholder {
+      color: #a9b4c2;
+      opacity: 1;
+    }
+
+    &:focus {
+      border-color: var(--ot-accent);
+    }
+  }
+
+  &__clear {
+    background: none;
+    border: 0;
+    border-radius: 7px;
+    cursor: pointer;
+    font-size: 17px;
+    height: 28px;
+    line-height: 28px;
+    padding: 0;
+    position: absolute;
+    right: 3px;
+    text-align: center;
+    top: 3px;
+    width: 28px;
+  }
+
+  &__step {
+    align-items: center;
+    display: flex;
+    gap: 2px;
+  }
+
+  &__minus,
+  &__plus {
+    font-size: 1.1rem;
+    line-height: 1;
+    padding: 0;
+    width: 32px;
+  }
+
+  &__per {
+    color: var(--ot-bright);
+    font-weight: 700;
+    line-height: 1.05;
+    text-align: center;
+    width: 62px;
+
+    small {
+      color: #9aa6b5;
+      display: block;
+      font-size: 10px;
+      font-weight: 500;
+      letter-spacing: 0;
+    }
+  }
+
+  &__layout {
+    align-items: center;
+    display: flex;
+    gap: 7px;
+    padding: 0 10px 0 8px;
+    white-space: nowrap;
+
+    .ot-thumb {
+      flex: none;
+      height: 22px;
+      width: 28px;
+    }
+
+    b {
+      font-weight: 600;
+      max-width: 96px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+  }
+}
+
+// ---------- tiles ----------
+.ot-stage {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  position: relative;
+}
+
+// over the bottom of the pane: the stage itself can be 0 px high
+.ot-small {
+  align-items: center;
+  background: #11151c;
+  border-radius: 8px;
+  bottom: 12px;
+  color: var(--ot-bright);
+  display: flex;
+  font-size: 0.85rem;
+  justify-content: center;
+  left: 12px;
+  margin: 0;
+  min-height: 40px;
+  pointer-events: none;
+  position: absolute;
+  right: 12px;
+  text-align: center;
+}
+
+.ot-tiles {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.ot-tile {
+  display: block;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  position: absolute;
+
+  &__hit {
+    appearance: none;
+    background: none;
+    border: 0;
+    cursor: pointer;
+    display: block;
+    height: 100%;
+    inset: 0;
+    outline: none;
+    padding: 0;
+    position: absolute;
+    width: 100%;
+
+    &:active .ot-tile__face::after {
+      opacity: 0.34;
+    }
+  }
+
+  &__face {
+    background: var(--ot-bg, var(--ot-button));
+    display: block;
+    inset: 0;
+    position: absolute;
+
+    // the shade is always on the far side of the ink, so it only ever adds contrast
+    &::after {
+      background: var(--ot-shade, #000);
+      content: '';
+      inset: 0;
+      opacity: 0;
+      position: absolute;
+      transition: opacity 0.18s;
+    }
+  }
+
+  &--hover &__face::after {
+    opacity: 0.16;
+  }
+
+  // while a color is being picked the tile shows its true color
+  .ot-stage[inert] &--hover &__face::after {
+    opacity: 0;
+  }
+
+  &--busy &__face::after {
+    opacity: 0.3;
+  }
+
+  &--busy &__hit {
+    cursor: progress;
+  }
+
+  &--deleting &__face::after {
+    opacity: 0.5;
+  }
+
+  &__label {
+    color: var(--ot-ink, #fff);
+    display: flex;
+    flex-direction: column;
+    pointer-events: none;
+    position: absolute;
+  }
+
+  &__meta {
+    align-items: center;
+    display: flex;
+    flex: none;
+    gap: 6px;
+    height: 24px;
+  }
+
+  &__key {
+    border: 1px solid color-mix(in srgb, currentColor 78%, transparent);
+    border-radius: 5px;
+    flex: none;
+    font-size: 12px;
+    font-weight: 700;
+    height: 22px;
+    letter-spacing: 0;
+    line-height: 20px;
+    min-width: 22px;
+    padding: 0 5px;
+    text-align: center;
+  }
+
+  &__nsfw,
+  &__state {
+    border: 1px solid rgba(255, 255, 255, 0.85);
+    border-radius: 5px;
+    flex: none;
+    font-size: 11px;
+    font-weight: 700;
+    height: 22px;
+    letter-spacing: 0.5px;
+    line-height: 20px;
+    padding: 0 7px;
+    text-transform: uppercase;
+    white-space: pre;
+  }
+
+  &__nsfw {
+    background: #b80c2c;
+    color: #fff;
+  }
+
+  &__state {
+    background: #0a0d10;
+    color: #3ff04b;
+
+    &--sending {
+      color: #9cc8ff;
+    }
+  }
+
+  &__namebox {
+    align-items: center;
+    display: flex;
+    flex: 1;
+    justify-content: center;
+    min-height: 0;
+    min-width: 0;
+    overflow: hidden;
+    text-align: center;
+  }
+
+  // the last word on containment: whatever the measuring said, a name never leaves its box
+  &__name {
+    -webkit-box-orient: vertical;
+    display: -webkit-box;
+    font-weight: 700;
+    letter-spacing: 0;
+    line-height: 1.2;
+    max-width: 100%;
+    min-width: 0;
+    overflow: hidden;
+    overflow-wrap: anywhere;
+    padding: 0.1em 0;
+    white-space: normal;
+  }
+
+  // the row itself takes clicks while it is up, so a miss between two buttons does not apply
+  &__acts {
+    align-self: flex-end;
+    display: flex;
+    flex: none;
+    gap: 5px;
+    opacity: 0;
+    pointer-events: none;
+    position: relative;
+    transition: opacity 0.15s;
+  }
+
+  &--shown &__acts {
+    opacity: 1;
+    pointer-events: auto;
+  }
+
+  &__act {
+    align-items: center;
+    background: rgba(8, 11, 15, 0.82);
+    border: 1px solid rgba(255, 255, 255, 0.28);
+    border-radius: 8px;
+    color: #e8eef6;
+    cursor: pointer;
+    display: flex;
+    font-size: 12px;
+    font-weight: 700;
+    height: 34px;
+    justify-content: center;
+    padding: 0;
+    width: 34px;
+
+    &:hover {
+      background: #16202c;
+      border-color: var(--ot-accent);
+    }
+
+    &[data-a='update']:hover {
+      background: var(--ot-update);
+    }
+
+    &[data-a='delete']:hover {
+      background: #8b1a2e;
+    }
+
+    &:focus-visible {
+      outline: 2px solid #fff;
+      outline-offset: 1px;
+    }
+
+    // colors only: a button that grows lies over its neighbour, and a click there would confirm
+    &--armed {
+      border-color: #fff;
+      color: #fff;
+
+      &[data-a='update'] {
+        background: var(--ot-update);
+      }
+
+      &[data-a='delete'],
+      &[data-a='delete']:hover {
+        background: var(--ot-delete);
+      }
+    }
+  }
+
+  // the question, above the buttons and never over one; it takes clicks, so they do not reach the tile
+  &__sure {
+    background: #0a0d10;
+    border: 1px solid #fff;
+    border-radius: 6px;
+    bottom: calc(100% + 4px);
+    color: #fff;
+    font-size: 12px;
+    font-weight: 700;
+    line-height: 18px;
+    padding: 0 8px;
+    position: absolute;
+    right: 0;
+    white-space: nowrap;
+  }
+
+  // tall: badges / name / actions. mid: actions share the badge line. slim: one line. tiny: name only
+  &__label--mid {
+    .ot-tile__acts {
+      position: absolute;
+      right: 0;
+      top: -2px;
+    }
+
+    .ot-tile__act {
+      height: 28px;
+    }
+
+    .ot-tile__sure {
+      bottom: auto;
+      top: calc(100% + 4px);
+    }
+  }
+
+  &__label--mid .ot-tile__namebox,
+  &__label--slim .ot-tile__namebox {
+    padding-top: 2px;
+  }
+
+  &__label--slim {
+    align-items: center;
+    flex-direction: row;
+    gap: 8px;
+
+    .ot-tile__acts {
+      align-self: center;
+    }
+
+    // one line only: beside the buttons
+    .ot-tile__sure {
+      bottom: auto;
+      right: calc(100% + 5px);
+      top: calc(50% - 10px);
+    }
+  }
+
+  &__label--tiny .ot-tile__meta {
+    display: none;
+  }
+
+  &__label--nokey .ot-tile__key {
+    display: none;
+  }
+
+  &__label--short {
+    .ot-tile__word {
+      display: none;
+    }
+
+    .ot-tile__nsfw::after {
+      content: '18+';
+    }
+  }
+}
+
+// a tiny tile has no badge line: the 18+ mark goes in front of the name
+.ot-tile__label--tiny.ot-tile__label--nsfw .ot-tile__name::before {
+  content: '18+ ';
+  font-size: 11px;
+}
+
+.ot-tiles--locked .ot-tile__hit {
+  cursor: progress;
+}
+
+.ot-rings {
+  height: 100%;
+  inset: 0;
+  overflow: visible;
+  pointer-events: none;
+  position: absolute;
+  width: 100%;
+
+  path {
+    fill: none;
+    stroke-linejoin: round;
+  }
+
+  &__hover {
+    stroke: var(--ot-accent);
+    stroke-width: 2;
+  }
+
+  &__under {
+    stroke: var(--ot-dark);
+    stroke-width: 9;
+
+    &--thin {
+      stroke-width: 6;
+    }
+  }
+
+  &__applied {
+    stroke: var(--ot-green);
+    stroke-width: 5;
+  }
+
+  &__focus {
+    stroke: #fff;
+    stroke-width: 3;
+  }
+
+  &__busy {
+    animation: ot-march 0.7s linear infinite;
+    stroke: #9cc8ff;
+    stroke-dasharray: 26 16;
+    stroke-width: 4;
+  }
+}
+
+@keyframes ot-march {
+  to {
+    stroke-dashoffset: -42;
+  }
+}
+
+// two names for the same move, so the next turn starts it again
+.ot-stage--turn-a :is(.ot-tiles, .ot-rings) {
+  animation: ot-turn-a 0.14s ease-out;
+}
+
+.ot-stage--turn-b :is(.ot-tiles, .ot-rings) {
+  animation: ot-turn-b 0.14s ease-out;
+}
+
+@keyframes ot-turn-a {
+  from {
+    opacity: 0.25;
+    transform: translateX(var(--ot-from, 14px));
+  }
+}
+
+@keyframes ot-turn-b {
+  from {
+    opacity: 0.25;
+    transform: translateX(var(--ot-from, 14px));
+  }
+}
+
+.ot-empty {
+  align-items: center;
+  border: 2px dashed rgba(126, 181, 252, 0.28);
+  border-radius: 10px;
+  color: #a3adba;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  inset: 0;
+  justify-content: center;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  padding: 30px;
+  position: absolute;
+  text-align: center;
+
+  strong {
+    color: var(--ot-bright);
+    font-size: 1.25rem;
+    font-weight: 700;
+  }
+
+  p {
+    font-size: 0.95rem;
+    margin: 0;
+    max-width: 380px;
+  }
+
+  .ot-ctl {
+    flex: none;
+    height: 40px;
+    padding: 0 18px;
+  }
+}
+
+// ---------- pager ----------
+.ot-pager {
+  container-type: inline-size;
+  display: flex;
+  flex: none;
+  gap: 6px;
+  height: 40px;
+
+  .ot-ctl {
+    height: 40px;
+    position: relative;
+  }
+
+  &__prev,
+  &__next {
+    align-items: center;
+    display: flex;
+    flex: none;
+    justify-content: center;
+    padding: 0;
+    width: 84px;
+  }
+
+  &__pages {
+    display: flex;
+    flex: 1;
+    gap: 4px;
+    min-width: 0;
+  }
+
+  &__page {
+    flex: 1;
+    min-width: 0;
+    padding: 0;
+
+    &[aria-current] {
+      background: #bcd8fb;
+      color: #0a1724;
+    }
+  }
+
+  // the applied outfit is on this page
+  &--has::after {
+    background: var(--ot-green);
+    border: 2px solid var(--ot-dark);
+    border-radius: 50%;
+    content: '';
+    height: 9px;
+    position: absolute;
+    right: 4px;
+    top: 4px;
+    width: 9px;
+  }
+
+  &__range {
+    align-self: center;
+    color: #a9b4c2;
+    flex: none;
+    font-size: 0.78rem;
+    letter-spacing: 0;
+    padding: 0 4px;
+    white-space: nowrap;
+  }
+}
+
+@container (max-width: 340px) {
+  .ot-pager__prev,
+  .ot-pager__next {
+    flex: 0 1 36px;
+    min-width: 0;
+  }
+
+  .ot-pager__range {
+    display: none;
+  }
+}
+
+// ---------- popovers: on the pane, so the tiles' clipping cannot cut them ----------
+.ot-scrim {
+  border-radius: 12px;
+  inset: 0;
+  position: absolute;
+  z-index: 5;
+}
+
+.ot-pop {
+  outline: none;
+  backdrop-filter: blur(10px);
+  background: rgba(17, 21, 28, 0.94);
+  border: 1px solid rgba(126, 181, 252, 0.4);
+  border-radius: 10px;
+  box-shadow: 0 10px 36px rgba(0, 0, 0, 0.65);
+  font-size: 0.85rem;
+  max-height: calc(100% - 16px);
+  max-width: calc(100% - 16px);
+  overflow: auto;
+  padding: 12px;
+  position: absolute;
+  z-index: 6;
+
+  &__title {
+    color: #e6edf6;
+    font-size: 0.85rem;
+    font-weight: 700;
+    margin: 0 0 9px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}
+
+.ot-color {
+  width: 252px;
+
+  &__swatches {
+    display: grid;
+    gap: 6px;
+    grid-template-columns: repeat(5, 1fr);
+  }
+
+  &__swatch {
+    border: 1px solid rgba(255, 255, 255, 0.2);
+    border-radius: 7px;
+    cursor: pointer;
+    font-size: 13px;
+    font-weight: 700;
+    height: 40px;
+    letter-spacing: 0;
+    padding: 0;
+    text-align: center;
+
+    &[aria-pressed='true'] {
+      outline: 2px solid #fff;
+      outline-offset: 1px;
+    }
+  }
+
+  &__row {
+    align-items: center;
+    display: flex;
+    gap: 6px;
+    margin-top: 9px;
+
+    .ot-ctl {
+      flex: 1;
+      padding: 0 8px;
+      white-space: nowrap;
+    }
+  }
+
+  &__native {
+    appearance: none;
+    background: #0d1117;
+    border: 1px solid #4a5d75;
+    border-radius: 7px;
+    cursor: pointer;
+    flex: none;
+    height: 34px;
+    padding: 2px;
+    width: 42px;
+
+    &::-webkit-color-swatch-wrapper {
+      padding: 0;
+    }
+
+    &::-webkit-color-swatch {
+      border: 0;
+      border-radius: 4px;
+    }
+  }
+
+  &__hex {
+    background: #0d1117;
+    border: 1px solid #4a5d75;
+    border-radius: 7px;
+    color: #e6edf6;
+    cursor: text;
+    font-size: 0.85rem;
+    height: 34px;
+    min-width: 0;
+    outline: none;
+    padding: 0 9px;
+    width: 92px;
+
+    &::placeholder {
+      color: #8d99a8;
+      opacity: 1;
+    }
+
+    &:focus {
+      border-color: var(--ot-accent);
+    }
+
+    &--bad,
+    &--bad:focus {
+      border-color: #ff5570;
+    }
+  }
+}
+
+.ot-menu {
+  margin: -5px;
+  width: 200px;
+
+  .ot-pop__title {
+    margin: 4px 7px 7px;
+  }
+
+  &__item {
+    align-items: center;
+    background: none;
+    border: 0;
+    border-radius: 7px;
+    color: var(--ot-bright);
+    cursor: pointer;
+    display: flex;
+    font-size: 0.88rem;
+    gap: 10px;
+    height: 38px;
+    padding: 0 9px;
+    text-align: left;
+    width: 100%;
+
+    &:hover {
+      background: #2a3a4d;
+    }
+
+    &--armed {
+      color: #fff;
+
+      &[data-a='update'],
+      &[data-a='update']:hover {
+        background: var(--ot-update);
+      }
+
+      &[data-a='delete'],
+      &[data-a='delete']:hover {
+        background: var(--ot-delete);
+      }
+    }
+  }
+}
+
+.ot-layouts {
+  display: grid;
+  gap: 8px;
+  grid-template-columns: repeat(2, 104px);
+
+  &__item {
+    background: #1c2530;
+    border: 1px solid #36465a;
+    border-radius: 8px;
+    color: var(--ot-bright);
+    cursor: pointer;
+    font-size: 0.8rem;
+    font-weight: 600;
+    padding: 8px;
+    text-align: center;
+
+    .ot-thumb {
+      height: 62px;
+      margin-bottom: 6px;
+      width: 100%;
+    }
+
+    &:hover {
+      border-color: var(--ot-accent);
+    }
+
+    &[aria-pressed='true'] {
+      background: #2f5a91;
+      border-color: #fff;
+    }
+  }
+}
+
+// ---------- low performance: flat fills, no blur, no shadow, no motion ----------
+.ot--low {
+  background: var(--color--low-card-glass-bg, rgba(20, 20, 30, 0.7));
+  border-color: var(--color--low-card-glass-border, rgba(255, 255, 255, 0.315));
+
+  &,
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    backdrop-filter: none !important;
+    box-shadow: none !important;
+    transition: none !important;
+  }
+
+  .ot-ctl,
+  .ot-header__search {
+    background: var(--color--low-select-hover, #4c627c);
+  }
+
+  .ot-pager__page[aria-current] {
+    background: #bcd8fb;
+  }
+
+  .ot-tile__face {
+    background: var(--ot-flat, var(--color--low-button, #2f5a91));
+  }
+
+  .ot-pop {
+    background: #11151c;
+  }
+
+  // the presets are shaded too
+  .ot-color__swatch {
+    background-image: none !important;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ot,
+  .ot *,
+  .ot *::before,
+  .ot *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}
