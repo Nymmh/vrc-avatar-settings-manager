@@ -26,6 +26,15 @@ const suffix = (name: string): string => {
   return name
 }
 
+function prefixDepth(name: string): number {
+  let depth = 0
+  while (VF_PREFIX_REGEX.test(name)) {
+    name = name.replace(VF_PREFIX_REGEX, '')
+    depth++
+  }
+  return depth
+}
+
 function isWritableInput(
   input: OscParameter['input']
 ): input is NonNullable<OscParameter['input']> {
@@ -72,8 +81,12 @@ export function resolveParameters(
     }
     let target = matches[0]
     if (matches.length > 1) {
+      // VRCFury lists internal copies (VF57_VF159_X) before the menu parameter (VF159_X), and both
+      // share a suffix. Prefer the candidate nested as deeply as the saved name.
+      const depth = prefixDepth(name)
       target =
         matches.find((p) => p.name === name) ??
+        matches.find((p) => prefixDepth(p.name) === depth && isWritableInput(p.input)) ??
         matches.find((p) => isWritableInput(p.input)) ??
         target
       log.warn(
