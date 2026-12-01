@@ -310,7 +310,15 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <notifications class="notification" position="bottom left" />
+  <!-- off the tiles, and a click on one does nothing at all: it must not reach what is under it -->
+  <notifications
+    class="notification"
+    position="bottom right"
+    :max="3"
+    :close-on-click="false"
+    @mousedown.prevent
+    @click.capture.stop
+  />
   <Menu @notification="pushNotification" />
   <div :class="['main', { 'main--low-performance': appStore.lowPerformanceMode }]">
     <AllData v-if="appStore.currentView === 'AllData'" @notification="pushNotification" />
@@ -549,6 +557,13 @@ onUnmounted(() => {
 }
 
 .notification {
+  margin-bottom: 72px; // above the footer
+  pointer-events: none;
+
+  .vue-notification-wrapper {
+    pointer-events: auto;
+  }
+
   .vue-notification-template {
     font-size: 1rem;
   }
