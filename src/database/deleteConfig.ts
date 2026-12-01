@@ -26,9 +26,10 @@ export async function deleteConfig(
       return { success: false, message: 'No saved config found with that ID' }
     }
 
+    // No is the default; Escape and the close button are No too, Electron finds it by its label
     const userResponse = await showDialogNoSound(
       ['Yes', 'No'],
-      0,
+      1,
       'Confirm Delete',
       `Are you sure you want to delete this saved config ${q.name}? This action cannot be undone.`,
       mainWindow

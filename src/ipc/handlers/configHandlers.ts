@@ -252,11 +252,20 @@ export function configHandlers(context: ConfigHandlerContext): void {
       return { success: false }
     }
 
+    const saved = avatarDB.prepare('SELECT name FROM avatars WHERE id = ? LIMIT 1').get(id) as
+      | { name: string }
+      | undefined
+    if (!saved) {
+      log.error('No config found')
+      return { success: false, message: 'No config found' }
+    }
+
+    // No is the default; Escape and the close button are No too, Electron finds it by its label
     const userResponse = await showDialogNoSound(
       ['Yes', 'No'],
-      0,
+      1,
       'Overwrite Warning',
-      'Are you sure you want to overwrite the saved config?',
+      `Are you sure you want to overwrite the saved config ${saved.name}?`,
       mainWindow
     )
 
