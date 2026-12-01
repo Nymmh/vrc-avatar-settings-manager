@@ -1,21 +1,20 @@
 <script setup lang="ts">
-import { onMounted, onUnmounted, ref, toRaw } from 'vue'
+import { computed, onMounted, onUnmounted, ref, toRaw } from 'vue'
 import { useNotification } from '@kyvg/vue3-notification'
 import Button from './components/Button.vue'
 import Footer from './components/Footer.vue'
 import InputCheckbox from './components/InputCheckbox.vue'
-import InputSelect from './components/InputSelect.vue'
 import InputText from './components/InputText.vue'
 import LoadFile from './components/LoadFile.vue'
 import Menu from './components/Menu.vue'
 import Waiting from './components/Waiting.vue'
 import Card from './components/Card.vue'
 import PasteCode from './components/PasteCode.vue'
+import SavedOutfits from './components/SavedOutfits.vue'
 import AllData from './views/AllData.vue'
 import Settings from './views/Settings.vue'
 import Privacy from './views/Privacy.vue'
 import Terms from './views/Terms.vue'
-import { InputSelectInterface } from './types/InputSelectInterface'
 import type { avatarConfigType } from '../../types/avatarConfigType'
 import type { OSCStartupStatus } from '../../types/oscStartupStatus'
 import { NotificationInterface } from './types/notificationInterface'
@@ -41,8 +40,12 @@ const NSFWValue = ref(false)
 const NSFWError = ref('')
 
 // Load/Apply state
-const configSelectValue = ref('')
-const configSelectOptions = ref<InputSelectInterface[]>([])
+const savedNamesData = ref<savedNamesType[]>([])
+// The config applied last. SQLite can reuse an id, so the uqid is kept with it.
+const applied = ref<{ id: number; uqid: string } | null>(null)
+const mainShown = computed(
+  () => appStore.value.currentView === 'Main' && oscStartupStatus.value.state === 'ready'
+)
 
 // IPC cleanup
 let cleanupAvatarId: (() => void) | null = null
@@ -97,6 +100,7 @@ const getAvatarId = (): void => {
     appStore.value.avatarId = ''
     saveName.value = ''
     holdSaveName.value = false
+    applied.value = null
     resetVars()
     if (appStore.value.currentView === 'Waiting' && data.id) {
       appStore.value.currentView = 'Main'
@@ -108,10 +112,10 @@ const getAvatarId = (): void => {
 const savedConfigs = async (): Promise<void> => {
   cleanupSavedNames?.()
   cleanupSavedNames = await window.avatarApi.savedNames((data: savedNamesType[]) => {
-    configSelectOptions.value = data.map(({ id, name }) => ({
-      label: name,
-      value: id
-    }))
+    savedNamesData.value = data
+    if (!data.some((c) => c.id === applied.value?.id && c.uqid === applied.value?.uqid)) {
+      applied.value = null
+    }
   })
 }
 
@@ -198,51 +202,14 @@ const handleSave = async (): Promise<void> => {
   }
 }
 
-const handleApply = async (): Promise<void> => {
+// an apply or a delete begins
+const handleOutfitStart = (): void => {
   resetVars()
   saveName.value = ''
-
-  const res = await window.avatarApi.applyConfig(Number(configSelectValue.value))
-
-  pushNotification({
-    type: res?.success ? 'success' : 'error',
-    title: res?.success ? 'Apply Successful' : 'Apply Failed'
-  })
 }
 
-const handleCopyCode = async (): Promise<void> => {
-  const res = await window.avatarApi.copyConfigCode(Number(configSelectValue.value))
-
-  pushNotification({
-    type: res?.success ? 'success' : 'error',
-    title: res?.success ? 'Copy Successful' : 'Copy Failed',
-    text: res?.message || ''
-  })
-}
-
-const handleSavedUpdated = async (): Promise<void> => {
-  const res = await window.avatarApi.updateConfig(
-    Number(configSelectValue.value),
-    avatarConfig.value?.avatarId || 'Unknown',
-    avatarConfig.value?.avatarName || 'Unknown',
-    configSelectOptions.value.find((option) => option.value === Number(configSelectValue.value))
-      ?.label || ''
-  )
-
-  if (!res.success) {
-    pushNotification({
-      type: 'error',
-      title: 'Update Failed',
-      text: res.message
-    })
-    return
-  }
-
-  pushNotification({
-    type: 'success',
-    title: 'Update Successful',
-    text: res.message
-  })
+const handleApplied = (config: savedNamesType): void => {
+  applied.value = { id: config.id, uqid: config.uqid }
 }
 
 const copyAvatarId = async (): Promise<void> => {
@@ -258,31 +225,11 @@ const copyAvatarId = async (): Promise<void> => {
   }
 }
 
-const handleDelete = async (): Promise<void> => {
-  resetVars()
-  saveName.value = ''
-
-  const res = await window.avatarApi.deleteConfig(Number(configSelectValue.value))
-
-  pushNotification({
-    type: res?.success ? 'success' : 'error',
-    title: res?.success ? 'Delete Successful' : 'Delete Failed',
-    text: res?.message || ''
-  })
-
-  if (res?.success) {
-    configSelectValue.value = ''
-    savedConfigs()
-  }
-}
-
 const handleInputUpdate = ({ id, value, checked }): void => {
   if (id == 'config-name-input') {
     saveName.value = value
   } else if (id == 'config-nsfw') {
     NSFWValue.value = checked
-  } else if (id == 'select-config') {
-    configSelectValue.value = value
   }
 }
 
@@ -294,7 +241,7 @@ const clearAvatarData = (): void => {
   avatarConfig.value = null
   saveName.value = ''
   holdSaveName.value = false
-  configSelectValue.value = ''
+  applied.value = null
   resetVars()
 }
 
@@ -378,6 +325,17 @@ onUnmounted(() => {
       v-show="appStore.currentView === 'Main' && oscStartupStatus.state === 'ready'"
       class="main__wrapper"
     >
+      <aside v-if="appStore.avatarFoundFile" class="main__outfits">
+        <SavedOutfits
+          :configs="savedNamesData"
+          :applied-id="applied?.id ?? null"
+          :avatar-config="avatarConfig"
+          :keys-active="mainShown"
+          @start="handleOutfitStart"
+          @applied="handleApplied"
+          @notification="pushNotification"
+        />
+      </aside>
       <div
         :class="['main__scroll', { 'main__scroll--low-performance': appStore.lowPerformanceMode }]"
       >
@@ -442,45 +400,6 @@ onUnmounted(() => {
                     </p>
                   </div>
                 </div>
-                <div v-if="configSelectOptions.length" class="main__saved-wrapper">
-                  <div class="main__saved-current-avi">
-                    <InputSelect
-                      id="select-config"
-                      label="Saved Configs: "
-                      :model-value="configSelectValue"
-                      :options="configSelectOptions"
-                      @update:model-value="handleInputUpdate"
-                    />
-                  </div>
-                  <div v-if="configSelectValue" class="main__apply-buttons">
-                    <div class="main__apply-button">
-                      <Button label="Apply" tooltip="Apply selected config" @click="handleApply" />
-                    </div>
-                    <div class="main__apply-button">
-                      <Button
-                        label="Copy Share Code"
-                        tooltip="Copy config share code for these settings"
-                        @click="handleCopyCode"
-                      />
-                    </div>
-                    <div class="main__apply-button">
-                      <Button
-                        label="Update"
-                        tooltip="Update selected config with current avatar settings"
-                        :warning="true"
-                        @click="handleSavedUpdated"
-                      />
-                    </div>
-                    <div class="main__apply-button">
-                      <Button
-                        label="Delete"
-                        tooltip="Delete selected config"
-                        :error="true"
-                        @click="handleDelete"
-                      />
-                    </div>
-                  </div>
-                </div>
               </div>
             </Card>
             <Card v-if="appStore.avatarFoundFile">
@@ -516,17 +435,27 @@ onUnmounted(() => {
   pointer-events: auto;
 
   &__wrapper {
+    display: flex;
+    gap: 16px;
     height: 100%;
     width: 100%;
+  }
+
+  &__outfits {
+    flex: 3 1 0;
+    height: 100%;
+    min-width: 0;
   }
 
   &__scroll {
     contain: layout;
     display: flex;
+    flex: 2 1 0;
     flex-flow: column;
     gap: 28px;
     height: 100%;
     justify-content: center;
+    min-width: 360px;
     overflow: hidden;
     width: 100%;
 
@@ -577,6 +506,8 @@ onUnmounted(() => {
 
   &__avatar-id,
   &__avatar-name {
+    text-align: center;
+
     &__id,
     &__name {
       font-weight: 700;
@@ -591,8 +522,7 @@ onUnmounted(() => {
     width: 100%;
   }
 
-  &__save-wrapper,
-  &__saved-wrapper {
+  &__save-wrapper {
     align-items: center;
     display: flex;
     flex-direction: column;
@@ -608,20 +538,8 @@ onUnmounted(() => {
   &__save-exists {
     align-items: center;
     display: flex;
+    flex-wrap: wrap;
     gap: 18px;
-    justify-content: center;
-  }
-
-  &__apply-buttons {
-    display: grid;
-    gap: 18px;
-    grid-template-columns: repeat(2, auto);
-    justify-content: center;
-  }
-
-  &__apply-button {
-    align-items: center;
-    display: flex;
     justify-content: center;
   }
 
