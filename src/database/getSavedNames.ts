@@ -10,9 +10,13 @@ export function getNames(
 ): void {
   try {
     log.info(`Fetching saved names for avatarId: ${avatarId}`)
-    const names = db.prepare('SELECT id,name FROM avatars WHERE avatarId = ?').all(avatarId) as {
+    const names = db
+      .prepare('SELECT id,uqid,name,nsfw FROM avatars WHERE avatarId = ?')
+      .all(avatarId) as {
       id: number
+      uqid: string
       name: string
+      nsfw: number
     }[]
 
     mainWindow.webContents.send('savedNames', names)

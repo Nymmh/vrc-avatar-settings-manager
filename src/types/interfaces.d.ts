@@ -71,7 +71,9 @@ interface uploadConfigType {
 
 interface savedNamesType {
   id: number
+  uqid: string
   name: string
+  nsfw: number
 }
 
 interface updateConfig {

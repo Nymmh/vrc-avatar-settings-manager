@@ -2,6 +2,7 @@ import { BrowserWindow } from 'electron'
 import { Logger } from 'electron-log'
 import Database from 'better-sqlite3'
 import { showDialogNoSound } from '../services/showDialogNoSound'
+import { removeOutfitTileColors } from './outfitTileSettings'
 
 export async function deleteAvatar(
   log: Logger,
@@ -27,9 +28,15 @@ export async function deleteAvatar(
     }
 
     const deleted = db.transaction(() => {
+      const uqids = (
+        db.prepare('SELECT uqid FROM avatars WHERE avatarId = ?').all(avatarId) as {
+          uqid: string
+        }[]
+      ).map((row) => row.uqid)
       const result = db.prepare('DELETE FROM avatarStorage WHERE avatarId = ?').run(avatarId)
       db.prepare('DELETE FROM avatars WHERE avatarId = ?').run(avatarId)
       db.prepare('DELETE FROM presets WHERE avatarId = ?').run(avatarId)
+      removeOutfitTileColors(db, uqids)
       return result
     })()
 

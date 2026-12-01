@@ -2,6 +2,7 @@ import { Logger } from 'electron-log'
 import Database from 'better-sqlite3'
 import { BrowserWindow } from 'electron'
 import { showDialogNoSound } from '../services/showDialogNoSound'
+import { removeOutfitTileColors } from './outfitTileSettings'
 
 export async function deleteConfig(
   log: Logger,
@@ -42,6 +43,7 @@ export async function deleteConfig(
       const res = db.prepare('DELETE FROM avatars WHERE id = ? AND uqid = ?').run(id, q.uqid)
       if (res.changes > 0) {
         db.prepare('DELETE FROM presets WHERE forUqid = ?').run(q.uqid)
+        removeOutfitTileColors(db, [q.uqid])
       }
       return res
     })()
