@@ -10,6 +10,7 @@ import LoadFile from './components/LoadFile.vue'
 import Icon from './components/Icon.vue'
 import { appStorage } from './composables/appStorage'
 import { handleChangeView } from './composables/changeView'
+import type { OSCStartupStatus } from '../../types/oscStartupStatus'
 import type { avatarConfigType } from '../../types/avatarConfigType'
 import type { NotificationInterface } from './types/notificationInterface'
 import 'overlayscrollbars/overlayscrollbars.css'
@@ -133,6 +134,11 @@ async function copySelected(): Promise<void> {
 
 async function applyCopied(): Promise<void> {
   const result = await window.avatarApi.applyCopiedCode()
+  if (result.cancelled) {
+    message({ type: 'info', title: 'Apply cancelled', text: result.message })
+    await refreshSaved()
+    return
+  }
   message({
     type: result.success ? 'success' : 'error',
     title: result.success ? 'Code applied' : 'Apply failed',
@@ -154,11 +160,16 @@ async function randomize(): Promise<void> {
 }
 
 async function copyAvatarId(): Promise<void> {
-  const result = await window.avatarApi.copyAvatarId()
-  message({
-    type: result.success ? 'success' : 'error',
-    title: result.success ? 'Avatar ID copied' : 'Copy failed'
-  })
+  try {
+    const result = await window.avatarApi.copyAvatarId()
+    message({
+      type: result.success ? 'success' : 'error',
+      title: result.success ? 'Avatar ID copied' : 'Copy failed',
+      text: result.message
+    })
+  } catch {
+    message({ type: 'error', title: 'Copy failed' })
+  }
 }
 
 async function refreshStatus(): Promise<void> {
@@ -177,7 +188,38 @@ async function refreshStats(): Promise<void> {
   }
 }
 
+const oscStartupStatus = ref<OSCStartupStatus>({
+  state: 'starting',
+  attempt: 0,
+  message: 'Starting OSC...'
+})
+
+function clearAvatarData(): void {
+  if (appStore.value.currentView === 'Main') appStore.value.currentView = 'Waiting'
+  appStore.value.avatarId = ''
+  appStore.value.avatarFoundFile = false
+  avatarConfig.value = null
+  selectedPresetId.value = ''
+  saveName.value = ''
+  holdSaveName.value = false
+}
+
 onMounted(() => {
+  cleanup.push(
+    window.appApi.onOSCStartupStatus((status) => {
+      const previous = oscStartupStatus.value
+      oscStartupStatus.value = status
+      if (previous.attempt === status.attempt && previous.state === status.state) return
+      if (status.state === 'ready') {
+        message({ type: 'success', title: 'OSC Connected' })
+      } else {
+        clearAvatarData()
+        if (status.state === 'retrying' || status.state === 'failed') {
+          message({ type: 'error', title: 'OSC Connection Failed' })
+        }
+      }
+    })
+  )
   void window.appApi.getLowPerformanceModeSetting().then((value) => {
     appStore.value.lowPerformanceMode = value
   })
@@ -230,14 +272,7 @@ onMounted(() => {
   cleanup.push(
     window.appApi.onVRChatStatusChanged(({ isRunning }) => {
       vrchatRunning.value = isRunning
-      if (!isRunning) {
-        appStore.value.avatarId = ''
-        appStore.value.avatarFoundFile = false
-        avatarConfig.value = null
-        holdSaveName.value = false
-        selectedPresetId.value = ''
-        appStore.value.currentView = 'Waiting'
-      }
+      if (!isRunning) clearAvatarData()
     })
   )
 })
@@ -317,7 +352,10 @@ onUnmounted(() => {
         <Privacy v-else-if="appStore.currentView === 'Privacy'" />
         <Terms v-else-if="appStore.currentView === 'Terms'" />
         <section v-else class="avatar-panel">
-          <Waiting v-if="!appStore.avatarId" />
+          <Waiting
+            v-if="!appStore.avatarId || oscStartupStatus.state !== 'ready'"
+            :status="oscStartupStatus"
+          />
           <template v-else>
             <div class="avatar-panel__identity">
               <p class="eyebrow">Current Avatar</p>

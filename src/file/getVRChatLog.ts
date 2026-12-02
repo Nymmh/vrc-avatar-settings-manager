@@ -136,7 +136,7 @@ export class VRChatLogMonitor {
     private onNewLog?: (logFile: VRChatLogFile) => void
   ) {}
 
-  start(): void {
+  start(): Promise<void> {
     if (this.checkInterval) {
       clearInterval(this.checkInterval)
       this.checkInterval = null
@@ -145,16 +145,17 @@ export class VRChatLogMonitor {
     this.currentNewestFile = null
     this.log.info('Starting VRChat log monitor...')
 
-    void this.checkForNewLog()
     this.checkInterval = setInterval(() => {
       void this.checkForNewLog()
     }, this.POLL_INTERVAL)
+    return this.checkForNewLog()
   }
 
   private async checkForNewLog(): Promise<void> {
+    const interval = this.checkInterval
     const newestFile = await getNewestLog(this.log)
 
-    if (!newestFile) {
+    if (!newestFile || this.checkInterval !== interval) {
       return
     }
 

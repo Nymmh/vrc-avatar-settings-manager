@@ -1,3 +1,4 @@
+import type { operationResultInterface } from '../types/ipc'
 import { BrowserWindow, clipboard } from 'electron'
 import { Logger } from 'electron-log'
 import Database from 'better-sqlite3'
@@ -25,9 +26,9 @@ export async function applyConfigCode(
   OSC_CLIENT: Client,
   fileData: string | undefined = undefined,
   skipUpload: boolean = false
-): Promise<exportConfigInterface | avatarDBInterface> {
+): Promise<operationResultInterface | avatarDBInterface> {
   try {
-    let clipboardText = fileData ? fileData.trim() : clipboard.readText().trim()
+    let clipboardText = (fileData ?? clipboard.readText()).trim()
 
     // For if the person exported with Discord formatting but was pasted raw
     if (clipboardText.startsWith('```')) {
@@ -39,8 +40,8 @@ export async function applyConfigCode(
     }
 
     if (!clipboardText || !clipboardText.startsWith('ASM:v')) {
-      log.error('Invalid config code in clipboard')
-      return { success: false, message: 'Invalid config code in clipboard' }
+      log.error('Invalid config code')
+      return { success: false, message: 'Invalid config code' }
     }
 
     const parts = clipboardText.split(':')
@@ -119,10 +120,6 @@ export async function applyConfigCode(
       presets: data.pr || {}
     }
 
-    let nsfwResponse = 0
-    let upload: unknown
-    let saveResponse = 0
-
     if (currentAviId !== config.avatarId) {
       const userResponse = await showDialogNoSound(
         ['Yes', 'No'],
@@ -136,6 +133,7 @@ export async function applyConfigCode(
         log.info('Upload cancelled by user due to avatar ID mismatch')
         return {
           success: false,
+          cancelled: true,
           message: 'Upload cancelled by user'
         }
       }
@@ -143,7 +141,8 @@ export async function applyConfigCode(
 
     config.avatarId = currentAviId
 
-    if (config?.nsfw) {
+    let applyApproved = true
+    if (config.nsfw && !skipUpload) {
       const userResponse = await showDialogNoSound(
         ['Yes', 'No'],
         0,
@@ -152,7 +151,7 @@ export async function applyConfigCode(
         mainWindow
       )
 
-      nsfwResponse = userResponse.response
+      applyApproved = userResponse.response === 0
     }
 
     log.info('Fetching avatar config for avatarId:', config.avatarId)
@@ -177,25 +176,18 @@ export async function applyConfigCode(
       log
     )
 
-    if (skipUpload) {
-      formattedDataConfig.uqid = config.uqid || ''
-      formattedDataConfig.name = config.name || new Date().toISOString()
-      formattedDataConfig.avatarName = config.avatarName || 'Unknown'
-      formattedDataConfig.nsfw = config.nsfw ? 1 : 0
-      formattedDataConfig.isPreset = config.isPreset ? 1 : 0
-      formattedDataConfig.presets = config.presets || {}
-      return formattedDataConfig
-    }
+    formattedDataConfig.uqid = config.uqid
+    formattedDataConfig.name = config.name
+    formattedDataConfig.avatarName = config.avatarName
+    formattedDataConfig.nsfw = config.nsfw ? 1 : 0
+    formattedDataConfig.isPreset = config.isPreset ? 1 : 0
+    formattedDataConfig.presets = config.presets
+    if (skipUpload) return formattedDataConfig
 
-    if (nsfwResponse === 0) {
-      const valuedParams = Array.isArray(formattedDataConfig.valuedParams)
-        ? formattedDataConfig.valuedParams
-        : []
-      upload = applyConfig(log, valuedParams, OSC_CLIENT)
-    } else {
-      log.info('Upload cancelled by user due to NSFW warning')
-      upload = false
-    }
+    const valuedParams = Array.isArray(formattedDataConfig.valuedParams)
+      ? formattedDataConfig.valuedParams
+      : []
+    const applied = applyApproved && (await applyConfig(log, valuedParams, OSC_CLIENT))
 
     const saveRequest = await showDialogNoSound(
       ['Yes', 'No'],
@@ -205,31 +197,54 @@ export async function applyConfigCode(
       mainWindow
     )
 
-    saveResponse = saveRequest.response
-
-    if (saveResponse === 0) {
-      formattedDataConfig.uqid = config.uqid || ''
-      formattedDataConfig.name = config.name || new Date().toISOString()
-      formattedDataConfig.avatarName = config.avatarName || 'Unknown'
-      formattedDataConfig.nsfw = config.nsfw ? 1 : 0
-      formattedDataConfig.isPreset = config.isPreset ? 1 : 0
-      formattedDataConfig.presets = config.presets || {}
-      await saveConfig(
+    if (saveRequest.response === 0) {
+      const saved = await saveConfig(
         log,
         avatarDB,
         formattedDataConfig,
         config.name,
-        config?.nsfw ? true : false,
+        config.nsfw,
         true,
         mainWindow
       )
+
+      if (!saved.success) {
+        return {
+          success: applied,
+          message: `${applied ? 'Config applied.' : 'Config was not applied.'} Save failed: ${saved.message || 'Unknown error'}`
+        }
+      }
+
+      if (!applyApproved) {
+        return {
+          success: false,
+          cancelled: true,
+          message: 'Config saved without applying it.'
+        }
+      }
+
+      return {
+        success: applied,
+        message: applied
+          ? 'Config applied and saved.'
+          : 'Config saved. Failed to apply config code.'
+      }
     }
 
-    const u = (await upload) as boolean
+    if (!applyApproved) {
+      return {
+        success: false,
+        cancelled: true,
+        message: 'Config was neither applied nor saved.'
+      }
+    }
 
-    log.info(`Upload: ${u ? 'successful' : 'failed'}`)
+    log.info(`Upload: ${applied ? 'successful' : 'failed'}`)
 
-    return { success: true, message: 'Config code applied successfully' }
+    return {
+      success: applied,
+      message: applied ? 'Config code applied successfully' : 'Failed to apply config code'
+    }
   } catch (e) {
     log.error('Error applying config code:', e)
     return { success: false, message: 'Error applying config code' }

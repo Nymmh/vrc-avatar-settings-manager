@@ -1,5 +1,6 @@
 import type { Logger } from 'electron-log'
 import { isExcluded, VF_PREFIX_REGEX } from '../helpers/excludedParameters'
+import { matchRenamedVrcFuryParameters } from './matchRenamedVrcFuryParameters'
 
 export interface OscParameter {
   name: string
@@ -10,6 +11,11 @@ export interface OscParameter {
 export interface OscConfig {
   id?: string
   parameters: OscParameter[]
+}
+
+export interface ParameterMapping {
+  entry: valuedParamsInterface & { name: string }
+  target: OscParameter
 }
 
 const legacyName = (name: string): string => name.replace(/ +/g, '_').replace(/_+/g, '_')
@@ -40,6 +46,8 @@ export function resolveParameters(
   const used = new Map<string, ResolvedEntry>()
   const addresses = new Map<string, ResolvedEntry>()
   const resolved: valuedParamsInterface[] = []
+  const mappings: ParameterMapping[] = []
+  const missing: ParameterMapping['entry'][] = []
 
   for (const [idx, entry] of saved.entries()) {
     if (!entry || typeof entry.name !== 'string') {
@@ -47,7 +55,6 @@ export function resolveParameters(
       continue
     }
     if (isExcluded(entry.name, true)) continue
-    const hasValue = entry.value !== undefined
     const name = entry.name
     const exact = entry.nameFormat === 'exact'
     let matches = exact ? targets.filter((p) => p.name === name) : []
@@ -60,7 +67,7 @@ export function resolveParameters(
       matches = targets.filter((p) => legacyName(suffix(p.name)) === legacyName(suffix(name)))
     }
     if (matches.length === 0) {
-      log.warn(`Missing parameter mapping: ${name}. Skipping saved parameter.`)
+      missing.push({ ...entry, name })
       continue
     }
     let target = matches[0]
@@ -74,6 +81,21 @@ export function resolveParameters(
           `Using ${JSON.stringify(target.name)}.`
       )
     }
+    mappings.push({ entry: { ...entry, name }, target })
+  }
+
+  if (missing.length > 0) {
+    const reserved = new Set(mappings.map(({ target }) => target.input?.address))
+    const writable = targets.filter((p) => isWritableInput(p.input))
+
+    for (const mapping of matchRenamedVrcFuryParameters(missing, writable, legacyName, log)) {
+      if (!reserved.has(mapping.target.input?.address)) mappings.push(mapping)
+    }
+  }
+
+  for (const { entry, target } of mappings) {
+    const name = entry.name
+    const hasValue = entry.value !== undefined
     const input = target.input
     if (!isWritableInput(input)) {
       log.warn(`Parameter is not writable: ${target.name}. Skipping saved parameter.`)

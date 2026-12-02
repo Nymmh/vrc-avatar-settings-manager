@@ -8,6 +8,7 @@ import { applyPreset } from '../database/applyPreset'
 import { updatePreset } from '../database/updatePreset'
 import { ASMStorage } from '../main/ASMStorage'
 import { readOscConfig } from '../file/readOscConfig'
+import { isDuplicateAvatarChange } from './isDuplicateAvatarChange'
 import { clearNonExcludedFromCache, isExcluded } from '../helpers/excludedParameters'
 import { recordOscReceived } from './oscStats'
 
@@ -27,7 +28,6 @@ export class OSCHandler {
   private lastPresetAddress: string | null = null
   private lastPresetAt: number = 0
   private readonly OSC_MSG_DUP_MS = 50
-  private readonly AVI_CHANGE_DUP_MS = 2000
   private readonly PRESET_DUP_MS = 500
 
   constructor(
@@ -55,7 +55,7 @@ export class OSCHandler {
     clearInterval(this.rateInterval)
   }
 
-  async handleMessage(data: unknown[]): Promise<void> {
+  async handleMessage(data: unknown[], receivedAt?: number): Promise<void> {
     if (!data || data.length === 0) {
       this.log.warn('Received malformed OSC message')
       return
@@ -87,8 +87,8 @@ export class OSCHandler {
         return
       }
 
-      this.storage.confirmAvatarIdFromOsc()
-      await this.handleAvatarChangeTrigger(payload)
+      this.storage.confirmAvatarIdFromOsc(receivedAt)
+      await this.handleAvatarChangeTrigger(payload, receivedAt)
     } else if (classifiedAddress.includes(this.PRESET_TOKEN)) {
       await this.handlePresets(classifiedAddress)
     } else if (address.startsWith(this.PARAM_PREFIX) || this.outputNames.has(address)) {
@@ -116,19 +116,19 @@ export class OSCHandler {
     return isDup
   }
 
-  public async handleAvatarChangeTrigger(avatarId: string): Promise<void> {
+  public async handleAvatarChangeTrigger(
+    avatarId: string,
+    receivedAt: number = Date.now()
+  ): Promise<void> {
     if (this.changeInProgress) {
       this.log.warn('Avatar change already in progress, ignoring...')
       return
     }
 
-    const now = Date.now()
-    const deltaMs = now - this.lastAviChangeAt
+    const deltaMs = receivedAt - this.lastAviChangeAt
     const isDupAviChange =
-      this.lastAviChangeId === avatarId &&
       this.storage.getCurrentAvatarId() === avatarId &&
-      deltaMs >= 0 &&
-      deltaMs < this.AVI_CHANGE_DUP_MS
+      isDuplicateAvatarChange(avatarId, receivedAt, this.lastAviChangeId, this.lastAviChangeAt)
 
     if (isDupAviChange) {
       this.log.info(`Duplicate avatar change ignoring... (deltaMs=${deltaMs}): ${avatarId}`)
@@ -138,7 +138,7 @@ export class OSCHandler {
     clearNonExcludedFromCache()
 
     this.lastAviChangeId = avatarId
-    this.lastAviChangeAt = now
+    this.lastAviChangeAt = receivedAt
     this.changeInProgress = true
 
     try {

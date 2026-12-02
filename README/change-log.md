@@ -1,3 +1,33 @@
+# Version 1.2.0
+
+## Changes
+
+- App updates now use a dedicated feed
+- Loading avatar data now waits for OSC before loading
+- OSC will now retry on different ports if it fails
+- Replaced `oscquery` with a local version
+- IPC bindings are now shared
+
+## Additions
+
+- Added OSC connection notifications and help instructions on the waiting screen
+- Added a skip button when waiting for VRChat in case it dose not detect it automatically
+
+## Fixes
+
+- Fixed missing first OSC response when VRC was already running
+- Fixed some actions incorrectly reporting success after failing
+- Avatar share code wont save invalid data
+- Missing parameters now render as empty instead of zero
+- Fixed database updates and saves sometimes leaving partial changes on fail
+- Fixed database race conditions
+- Fixed database version compatibility
+- Will now early buffer avatar and parameter updates while checking if VRC is running
+- OSC will now restart on the same port if it crashes
+- Some fixes for loading and saving with share codes
+- Fixed saved toggles not restoring after VRCFury changed prefixes
+- Fixed the app reporting that VRC closed when the windows process failed or timed out
+
 # Version 1.1.4 - 2026-09-25
 
 ## Fixes

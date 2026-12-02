@@ -59,6 +59,13 @@ const handleLoad = async (): Promise<void> => {
 
   if (!res) return
 
+  if (res.message) {
+    emit('notification', {
+      type: 'info',
+      title: 'Share Code',
+      text: res.message
+    })
+  }
   loadedConfigName.value = res.name
   loadConfigSaveName.value = res.name
   avatarIdMatch.value = res.match

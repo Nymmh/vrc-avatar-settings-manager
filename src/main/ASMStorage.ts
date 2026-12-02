@@ -1,6 +1,6 @@
-const MAX_PENDING_CHANGES = 8192
-const MAX_PARAMETER_NAME_LENGTH = 1024
-const MAX_PARAMETER_STRING_LENGTH = 1024
+export const MAX_PENDING_CHANGES = 8192
+export const MAX_PARAMETER_NAME_LENGTH = 1024
+export const MAX_PARAMETER_STRING_LENGTH = 1024
 
 export class ASMStorage {
   private currentAviId: string = ''
@@ -22,8 +22,8 @@ export class ASMStorage {
     return this.avatarIdConfirmedByOscAt !== null && this.avatarIdConfirmedByOscAt >= since
   }
 
-  confirmAvatarIdFromOsc(): void {
-    this.avatarIdConfirmedByOscAt = Date.now()
+  confirmAvatarIdFromOsc(receivedAt: number = Date.now()): void {
+    this.avatarIdConfirmedByOscAt = receivedAt
   }
 
   getLoadedJson(): avatarDBInterface | null {
