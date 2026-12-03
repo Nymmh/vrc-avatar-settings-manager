@@ -10,7 +10,8 @@
     "src/database/**/*", 
     "src/osc/**/*.ts", 
     "src/file/**/*.ts", 
-    "src/helpers/**/*.ts"
+    "src/helpers/**/*.ts",
+    "src/tests/**/*.ts"
   ],
   "compilerOptions": {
     "composite": true,
