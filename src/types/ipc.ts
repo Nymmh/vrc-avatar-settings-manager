@@ -21,6 +21,7 @@ interface appInvokeInterface {
   setCopyForDiscordSetting: (value: boolean) => boolean
   deleteDatabase: () => boolean
   getExportedFileCount: () => exportedFileCountInterface | null
+  getOscStats: () => { received: number; sent: number }
   isVRChatRunning: () => boolean
   getApplyConfigBufferSetting: () => boolean
   setApplyConfigBufferSetting: (value: boolean) => boolean

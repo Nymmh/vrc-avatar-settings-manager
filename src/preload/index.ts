@@ -47,6 +47,7 @@ const appApi: appApiInterface = {
   setCopyForDiscordSetting: (value) => invoke('setCopyForDiscordSetting', value),
   deleteDatabase: () => invoke('deleteDatabase'),
   getExportedFileCount: () => invoke('getExportedFileCount'),
+  getOscStats: () => invoke('getOscStats'),
   isVRChatRunning: () => invoke('isVRChatRunning'),
   onVRChatStatusChanged: (callback) => subscribe('vrchat-status-changed', callback),
   getApplyConfigBufferSetting: () => invoke('getApplyConfigBufferSetting'),

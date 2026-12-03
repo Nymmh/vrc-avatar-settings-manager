@@ -1,4 +1,5 @@
 import { handleIpc } from '../handleIpc'
+import { getOscStats } from '../../osc/oscStats'
 import { app, BrowserWindow, shell } from 'electron'
 import { Logger } from 'electron-log'
 import Database from 'better-sqlite3'
@@ -38,6 +39,8 @@ export function appHandlers(context: appHandlersContext): void {
   const { avatarDB, getMainWindow, dataFolder } = context
   // Dont hook isVRCRunning here
   // Hook it in the index
+  handleIpc('getOscStats', getOscStats)
+
   handleIpc('appVersion', () => {
     context.log.info('Fetching app version...')
     return app.getVersion()

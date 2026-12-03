@@ -129,7 +129,7 @@ app.whenReady().then(async () => {
   handleIpc(
     'isVRChatRunning',
     async () =>
-      (await isVRChatRunning(oscStartup.signal, log)) ?? vrchatMonitor?.getStatus() ?? false
+      vrchatMonitor?.getStatus() ?? (await isVRChatRunning(oscStartup.signal, log)) ?? false
   )
   handleIpc('skipVRChatCheck', (event) => {
     if (event.sender !== mainWindow?.webContents) return false
