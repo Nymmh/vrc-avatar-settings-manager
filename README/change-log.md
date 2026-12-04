@@ -1,4 +1,10 @@
-# Version 1.2.0
+# Version 1.2.1 - 2026-12-04
+
+## Fixes
+
+- Fixed saved configs restoring the wrong parameter after VRCFury renumbering (By [NexRushVr](https://github.com/NexRushVr))
+
+# Version 1.2.0 - 2026-11-27
 
 ## Changes
 
