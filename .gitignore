@@ -32,7 +32,6 @@ asm-unity-addon/bin/
 asm-unity-addon/obj/
 asm-unity-addon/testData/
 asm-unity-addon/logic/addons/*
-test/*
 asm-unity-addon-tests/*
 *.txt
 asm-private-key.json
