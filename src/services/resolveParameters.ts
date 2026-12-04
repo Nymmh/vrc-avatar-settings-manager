@@ -1,6 +1,6 @@
 import type { Logger } from 'electron-log'
-import { isExcluded, VF_PREFIX_REGEX } from '../helpers/excludedParameters'
-import { matchRenamedVrcFuryParameters } from './matchRenamedVrcFuryParameters'
+import { isExcluded, VF_PREFIX_REGEX } from '../helpers/excludedParameters.ts'
+import { matchRenamedVrcFuryParameters } from './matchRenamedVrcFuryParameters.ts'
 
 export interface OscParameter {
   name: string

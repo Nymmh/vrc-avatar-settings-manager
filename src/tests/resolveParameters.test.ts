@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
-import { resolveParameters, type OscConfig } from './resolveParameters'
+import { resolveParameters, type OscConfig } from '../services/resolveParameters.ts'
 
 const log = { warn: (): void => {} }
 
