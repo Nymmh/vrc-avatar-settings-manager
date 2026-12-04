@@ -1,6 +1,6 @@
 import type { Logger } from 'electron-log'
-import { isExcluded, VF_PREFIX_REGEX } from '../helpers/excludedParameters'
-import { matchRenamedVrcFuryParameters } from './matchRenamedVrcFuryParameters'
+import { isExcluded, VF_PREFIX_REGEX } from '../helpers/excludedParameters.ts'
+import { matchRenamedVrcFuryParameters } from './matchRenamedVrcFuryParameters.ts'
 
 export interface OscParameter {
   name: string
@@ -24,6 +24,15 @@ const suffix = (name: string): string => {
     name = name.replace(VF_PREFIX_REGEX, '')
   }
   return name
+}
+
+function prefixDepth(name: string): number {
+  let depth = 0
+  while (VF_PREFIX_REGEX.test(name)) {
+    name = name.replace(VF_PREFIX_REGEX, '')
+    depth++
+  }
+  return depth
 }
 
 function isWritableInput(
@@ -72,8 +81,12 @@ export function resolveParameters(
     }
     let target = matches[0]
     if (matches.length > 1) {
+      // VRCFury lists internal copies (VF57_VF159_X) before the menu parameter (VF159_X), and both
+      // share a suffix. Prefer the candidate nested as deeply as the saved name.
+      const depth = prefixDepth(name)
       target =
         matches.find((p) => p.name === name) ??
+        matches.find((p) => prefixDepth(p.name) === depth && isWritableInput(p.input)) ??
         matches.find((p) => isWritableInput(p.input)) ??
         target
       log.warn(
