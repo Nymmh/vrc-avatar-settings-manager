@@ -46,89 +46,85 @@ async function readLog(filePath: string, max: number, fromStart = false): Promis
 
     const startPos = fromStart ? 0 : stats.size - readLength
     const buffer = Buffer.allocUnsafe(readLength)
-    await fileRead.read(buffer, 0, readLength, startPos)
+    let offset = 0
 
-    return buffer.toString('utf-8')
+    while (offset < readLength) {
+      const pos = startPos + offset
+      const { bytesRead } = await fileRead.read(buffer, offset, readLength - offset, pos)
+
+      if (bytesRead === 0) break
+      offset += bytesRead
+    }
+
+    return buffer.toString('utf-8', 0, offset)
   } finally {
     await fileRead.close()
   }
 }
 
 export async function getVRChatLogFiles(log: Logger): Promise<VRChatLogFile[]> {
-  try {
-    await fsPromises.access(vrcPath)
+  const logFiles: VRChatLogFile[] = []
 
-    const files = await fsPromises.readdir(vrcPath, { withFileTypes: true })
-    const logFiles: VRChatLogFile[] = []
-
-    for (const f of files) {
-      if (!f.isFile()) {
-        continue
-      }
-
-      if (f.name.startsWith(LOG_FILE_PREFIX) && f.name.endsWith(LOG_FILE_SUFFIX)) {
-        const filePath = path.join(vrcPath, f.name)
-        const stats = await fsPromises.stat(filePath)
-
-        logFiles.push({
-          path: filePath,
-          name: f.name,
-          mtime: stats.mtime,
-          createdAt: stats.birthtime
-        })
-      }
-    }
-
-    logFiles.sort((a, b) => b.mtime.getTime() - a.mtime.getTime())
-
-    return logFiles
-  } catch (error) {
-    log.error('Error getting VRChat log files:', error)
-    return []
-  }
+  await scanLogFiles(log, logFiles)
+  return logFiles.sort((a, b) => b.mtime.getTime() - a.mtime.getTime())
 }
 
-export async function getNewestLog(log: Logger): Promise<VRChatLogFile | null> {
-  try {
-    await fsPromises.access(vrcPath)
+export function getNewestLog(log: Logger): Promise<VRChatLogFile | null> {
+  return scanLogFiles(log)
+}
 
+async function scanLogFiles(
+  log: Logger,
+  logFiles?: VRChatLogFile[]
+): Promise<VRChatLogFile | null> {
+  try {
     const files = await fsPromises.readdir(vrcPath, { withFileTypes: true })
     let newestFile: VRChatLogFile | null = null
-    let newestMtimeMs = -1
+    let newestMtimeMs = -Infinity
 
     for (const f of files) {
-      if (!f.isFile()) {
-        continue
-      }
-
-      if (!f.name.startsWith(LOG_FILE_PREFIX) || !f.name.endsWith(LOG_FILE_SUFFIX)) {
+      if (!f.isFile() || !f.name.startsWith(LOG_FILE_PREFIX) || !f.name.endsWith(LOG_FILE_SUFFIX)) {
         continue
       }
 
       const filePath = path.join(vrcPath, f.name)
-      const stats = await fsPromises.stat(filePath)
 
-      if (stats.mtimeMs > newestMtimeMs) {
-        newestMtimeMs = stats.mtimeMs
-        newestFile = {
+      try {
+        const stats = await fsPromises.stat(filePath)
+
+        if (!stats.isFile()) continue
+
+        const file = {
           path: filePath,
           name: f.name,
           mtime: stats.mtime,
           createdAt: stats.birthtime
         }
+
+        if (logFiles) logFiles.push(file)
+        else if (stats.mtimeMs > newestMtimeMs) {
+          newestMtimeMs = stats.mtimeMs
+          newestFile = file
+        }
+      } catch (err) {
+        if ((err as NodeJS.ErrnoException).code === 'ENOENT') continue
+        log.error('Error checking VRC log:', filePath, err)
+
+        if (!logFiles) return null
       }
     }
 
     return newestFile
-  } catch (error) {
-    log.error('Error getting newest VRChat log file:', error)
+  } catch (e) {
+    log.error('Error getting VRC log files:', e)
     return null
   }
 }
 
 export class VRChatLogMonitor {
   private currentNewestFile: VRChatLogFile | null = null
-  private checkInterval: NodeJS.Timeout | null = null
+  private checkTimeout?: NodeJS.Timeout
+  private generation = 0
   private readonly POLL_INTERVAL = 5000 // 5 seconds
 
   constructor(
@@ -137,29 +133,31 @@ export class VRChatLogMonitor {
   ) {}
 
   start(): Promise<void> {
-    if (this.checkInterval) {
-      clearInterval(this.checkInterval)
-      this.checkInterval = null
-    }
-
+    clearTimeout(this.checkTimeout)
     this.currentNewestFile = null
     this.log.info('Starting VRChat log monitor...')
 
-    this.checkInterval = setInterval(() => {
-      void this.checkForNewLog()
-    }, this.POLL_INTERVAL)
-    return this.checkForNewLog()
+    const generation = ++this.generation
+    const poll = (): Promise<void> =>
+      this.checkForNewLog(generation).finally(() => {
+        if (generation !== this.generation) return
+
+        this.checkTimeout = setTimeout(() => {
+          void poll().catch((err) => this.log.error('Log scan failed:', err))
+        }, this.POLL_INTERVAL)
+      })
+
+    return poll()
   }
 
-  private async checkForNewLog(): Promise<void> {
-    const interval = this.checkInterval
+  private async checkForNewLog(generation: number): Promise<void> {
     const newestFile = await getNewestLog(this.log)
+    if (!newestFile || this.generation !== generation) return
 
-    if (!newestFile || this.checkInterval !== interval) {
-      return
-    }
-
-    if (!this.currentNewestFile || newestFile.path !== this.currentNewestFile.path) {
+    if (
+      newestFile.path !== this.currentNewestFile?.path ||
+      newestFile.createdAt.getTime() !== this.currentNewestFile.createdAt.getTime()
+    ) {
       this.currentNewestFile = newestFile
       this.onNewLog?.(newestFile)
       this.log.info('New VRChat log file found')
@@ -167,10 +165,8 @@ export class VRChatLogMonitor {
   }
 
   stop(): void {
-    if (this.checkInterval) {
-      clearInterval(this.checkInterval)
-      this.checkInterval = null
-    }
+    this.generation++
+    clearTimeout(this.checkTimeout)
     this.currentNewestFile = null
     this.log.info('VRChat log monitor stopped')
   }

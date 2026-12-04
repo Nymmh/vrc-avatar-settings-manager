@@ -1,3 +1,20 @@
+# Version 1.2.1
+
+## Changes
+
+- Trying to open ASM a second time will not bring the existing window to focus
+- ASM will now check that it can write to its data and export locations at start up
+
+## Additions
+
+- If startup fails, it will now explain what step failed and offers a restart
+- Will now save a startup log in its logs folder
+
+## Fixes
+
+- Closing during startup now cancels pending work and closes the database
+- Fixed avatar and OSC port detection when VRC log reads return only part of the requested data
+
 # Version 1.2.0
 
 ## Changes
