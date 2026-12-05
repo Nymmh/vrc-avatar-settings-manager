@@ -11,10 +11,12 @@ import InputCheckbox from './InputCheckbox.vue'
 import InputText from './InputText.vue'
 import InputNumber from './InputNumber.vue'
 import { appStorage } from '../composables/appStorage'
+import { outfitTileSettings } from '../composables/outfitTileSettings'
 
 type FailedOperation<T = string | number> = { id: T; action: string }
 
 const appStore = appStorage()
+const { reloadColors } = outfitTileSettings()
 
 const failedAvatarUpdates = ref<FailedOperation<string>[]>([])
 const failedConfigUpdates = ref<FailedOperation[]>([])
@@ -396,6 +398,7 @@ const handleAvatarDelete = async (avatarId: string): Promise<void> => {
   )
 
   if (res.success) {
+    void reloadColors()
     allAvatars.value = allAvatars.value.filter((a) => a.avatarId !== avatarId)
   }
 }
@@ -525,6 +528,7 @@ const handleConfigDelete = async (configId: number): Promise<void> => {
   )
 
   if (res.success) {
+    void reloadColors()
     const index = allConfigs.value.findIndex((c) => c.id === configId)
     if (index !== -1) {
       allConfigs.value.splice(index, 1)

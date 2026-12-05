@@ -2,11 +2,18 @@
 import { onMounted, onUnmounted, ref } from 'vue'
 import { appStorage } from '../composables/appStorage'
 import { handleChangeView } from '@renderer/composables/changeView'
+import { outfitTileSettings } from '../composables/outfitTileSettings'
 import Button from '../components/Button.vue'
 import Card from '../components/Card.vue'
 import { OverlayScrollbarsComponent } from 'overlayscrollbars-vue'
 
 const appStore = appStorage()
+const {
+  keys: numberKeys,
+  load: loadTileSettings,
+  reloadColors,
+  setKeys: saveNumberKeys
+} = outfitTileSettings()
 
 let intervalLogUpdate: number | null = null
 let cleanupParameterRate: (() => void) | null = null
@@ -145,6 +152,25 @@ const setApplyConfigBufferSetting = async (): Promise<void> => {
   }
 }
 
+const setNumberKeysSetting = async (): Promise<void> => {
+  const newValue = !numberKeys.value
+  const res = await saveNumberKeys(newValue)
+
+  if (res) {
+    // switched again meanwhile: the newer one answers
+    if (numberKeys.value !== newValue) return
+    emit('notification', {
+      type: 'success',
+      title: newValue ? 'Number Keys Enabled' : 'Number Keys Disabled'
+    })
+  } else {
+    emit('notification', {
+      type: 'error',
+      title: 'Tile Setting Not Saved'
+    })
+  }
+}
+
 const setLowPerformanceModeSetting = async (): Promise<void> => {
   const newValue = !appStore.value.lowPerformanceMode
   const res = await window.appApi.setLowPerformanceModeSetting(newValue)
@@ -171,6 +197,7 @@ const paramUpdateRate = (): void => {
 
 const deleteDatabase = async (): Promise<void> => {
   const success = await window.appApi.deleteDatabase()
+  if (success) void reloadColors()
   emit('notification', {
     type: success ? 'success' : 'error',
     title: success ? 'Database Deleted' : 'Database Deletion Failed'
@@ -231,6 +258,7 @@ onMounted(() => {
   getSaveFaceTrackingSetting()
   getCopyForDiscordSetting()
   getApplyConfigBufferSetting()
+  loadTileSettings()
   paramUpdateRate()
   getExportedFileCount()
   intervalLogUpdate = window.setInterval(() => {
@@ -365,6 +393,14 @@ const emit = defineEmits(['notification'])
                   :error="appStore.lowPerformanceMode"
                   tooltip="If enabled, the application will run in low performance mode"
                   @click="setLowPerformanceModeSetting"
+                />
+                <Button
+                  :label="numberKeys ? 'Disable Number Keys' : 'Enable Number Keys'"
+                  :small="true"
+                  :hero="!numberKeys"
+                  :error="numberKeys"
+                  tooltip="Number keys apply outfits: 1 to 9 and 0 put on the tiles of the page that is showing."
+                  @click="setNumberKeysSetting"
                 />
               </div>
             </div>

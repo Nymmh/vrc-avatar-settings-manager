@@ -17,6 +17,12 @@ import { deleteDatabase } from '../../database/deleteDatabase'
 import { getExportedFileCount } from '../../file/getExportedFileCount'
 import { getLowPerformanceModeSetting } from '../../database/getLowPerformanceModeSetting'
 import { setLowPerformanceModeSetting } from '../../database/setLowPerformanceModeSetting'
+import {
+  getOutfitTileSettings,
+  setOutfitTileColor,
+  setOutfitTileKeys,
+  setOutfitTileView
+} from '../../database/outfitTileSettings'
 
 interface DataFolder {
   folderPath: string
@@ -139,6 +145,20 @@ export function appHandlers(context: appHandlersContext): void {
   handleIpc('setLowPerformanceModeSetting', async (_, value) => {
     return await setLowPerformanceModeSetting(avatarDB, value, context.log)
   })
+
+  handleIpc('getOutfitTileSettings', async () => getOutfitTileSettings(avatarDB, context.log))
+
+  handleIpc('setOutfitTileView', async (_, layout, perPage) =>
+    setOutfitTileView(avatarDB, layout, perPage, context.log)
+  )
+
+  handleIpc('setOutfitTileKeys', async (_, value) =>
+    setOutfitTileKeys(avatarDB, value, context.log)
+  )
+
+  handleIpc('setOutfitTileColor', async (_, uqid, color) =>
+    setOutfitTileColor(avatarDB, uqid, color, context.log)
+  )
 
   handleIpc('deleteDatabase', async () => {
     if (!getMainWindow()) {

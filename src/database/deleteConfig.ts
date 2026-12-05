@@ -2,6 +2,7 @@ import { Logger } from 'electron-log'
 import Database from 'better-sqlite3'
 import { BrowserWindow } from 'electron'
 import { showDialogNoSound } from '../services/showDialogNoSound'
+import { removeOutfitTileColors } from './outfitTileSettings'
 
 export async function deleteConfig(
   log: Logger,
@@ -25,9 +26,10 @@ export async function deleteConfig(
       return { success: false, message: 'No saved config found with that ID' }
     }
 
+    // No is the default; Escape and the close button are No too, Electron finds it by its label
     const userResponse = await showDialogNoSound(
       ['Yes', 'No'],
-      0,
+      1,
       'Confirm Delete',
       `Are you sure you want to delete this saved config ${q.name}? This action cannot be undone.`,
       mainWindow
@@ -42,6 +44,7 @@ export async function deleteConfig(
       const res = db.prepare('DELETE FROM avatars WHERE id = ? AND uqid = ?').run(id, q.uqid)
       if (res.changes > 0) {
         db.prepare('DELETE FROM presets WHERE forUqid = ?').run(q.uqid)
+        removeOutfitTileColors(db, [q.uqid])
       }
       return res
     })()

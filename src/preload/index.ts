@@ -52,7 +52,11 @@ const appApi: appApiInterface = {
   getApplyConfigBufferSetting: () => invoke('getApplyConfigBufferSetting'),
   setApplyConfigBufferSetting: (value) => invoke('setApplyConfigBufferSetting', value),
   getLowPerformanceModeSetting: () => invoke('getLowPerformanceModeSetting'),
-  setLowPerformanceModeSetting: (value) => invoke('setLowPerformanceModeSetting', value)
+  setLowPerformanceModeSetting: (value) => invoke('setLowPerformanceModeSetting', value),
+  getOutfitTileSettings: () => invoke('getOutfitTileSettings'),
+  setOutfitTileView: (layout, perPage) => invoke('setOutfitTileView', layout, perPage),
+  setOutfitTileKeys: (value) => invoke('setOutfitTileKeys', value),
+  setOutfitTileColor: (uqid, color) => invoke('setOutfitTileColor', uqid, color)
 }
 
 const avatarApi: avatarApiInterface = {

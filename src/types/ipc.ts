@@ -1,6 +1,7 @@
 import type { OSCStartupStatus } from './oscStartupStatus'
 import type { saveConfigInterface } from './saveConfigInterface'
 import type { loadConfigInterface } from './loadConfigInterface'
+import type { OutfitTileSettings } from './outfitTiles'
 
 export interface operationResultInterface {
   success: boolean
@@ -26,6 +27,10 @@ interface appInvokeInterface {
   setApplyConfigBufferSetting: (value: boolean) => boolean
   getLowPerformanceModeSetting: () => boolean
   setLowPerformanceModeSetting: (value: boolean) => boolean
+  getOutfitTileSettings: () => OutfitTileSettings
+  setOutfitTileView: (layout: string, perPage: number) => boolean
+  setOutfitTileKeys: (value: boolean) => boolean
+  setOutfitTileColor: (uqid: string, color: string | null) => boolean
 }
 
 export interface savedPresetInterface {
