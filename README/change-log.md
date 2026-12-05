@@ -1,4 +1,4 @@
-# Version 1.2.1
+# Version ?
 
 ## Changes
 
@@ -15,7 +15,13 @@
 - Closing during startup now cancels pending work and closes the database
 - Fixed avatar and OSC port detection when VRC log reads return only part of the requested data
 
-# Version 1.2.0
+# Version 1.2.1 - 2026-12-04
+
+## Fixes
+
+- Fixed saved configs restoring the wrong parameter after VRCFury renumbering (By [NexRushVr](https://github.com/NexRushVr))
+
+# Version 1.2.0 - 2026-11-27
 
 ## Changes
 
