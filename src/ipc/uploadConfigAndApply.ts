@@ -1,19 +1,13 @@
-import path from 'path'
-import fs from 'fs'
 import { Logger } from 'electron-log'
 import { Client } from 'node-osc'
 import { BrowserWindow } from 'electron'
 import { Database } from 'better-sqlite3'
 import { saveConfig } from './saveConfig'
 import { showDialogNoSound } from '../services/showDialogNoSound'
-import { lookForConfig } from '../file/lookForConfig'
-import { lookForCache } from '../file/lookForCache'
-import { cleanJson } from '../helpers/cleanJson'
-import { formatConfig } from '../services/formatConfig'
+import { readOscConfig } from '../file/readOscConfig'
+import { resolveDesktopParameters, type DesktopParameter } from '../services/formatConfig'
+import { type OscConfig } from '../services/resolveParameters'
 import { applyConfig } from '../services/applyConfig'
-import { resolveParameters } from '../services/resolveParameters'
-
-const vrcPath = path.join(process.env.APPDATA!.replace('Roaming', 'LocalLow'), 'VRChat/VRChat')
 
 export async function uploadConfigAndApply(
   log: Logger,
@@ -63,39 +57,28 @@ export async function uploadConfigAndApply(
   let nsfwResponse = 0
   let upload: unknown
 
-  const aviConfig = lookForConfig(currentAviId, vrcPath, log)
-  const aviCache = lookForCache(currentAviId, vrcPath, log)
-
-  if (aviConfig && aviCache) {
-    log.info('Found avatar config and cache files')
-
-    const aviConfigData = cleanJson(fs.readFileSync(path.join(vrcPath, 'OSC', aviConfig), 'utf-8'))
-    const aviCacheData = cleanJson(
-      fs.readFileSync(path.join(vrcPath, 'LocalAvatarData', aviCache), 'utf-8')
-    )
-
-    let resolved: valuedParamsInterface[]
-    try {
-      resolved = resolveParameters(loadedJson.valuedParams, JSON.parse(aviConfigData), log)
-    } catch (error) {
-      log.error('Cannot resolve imported parameters:', error)
-      return { upload: false, saveMessage: 'Could not map saved parameters to this avatar' }
-    }
-    const paramMap = new Map<string, unknown>(
-      resolved
-        .filter(
-          (param): param is valuedParamsInterface & { name: string } =>
-            typeof param.name === 'string'
-        )
-        .map((param) => [param.name, param.value])
-    )
-
-    const formattedDataConfig = formatConfig(db, aviConfigData, aviCacheData, paramMap, log)
-    paramMap.clear()
-    loadedJson.valuedParams = formattedDataConfig.valuedParams as valuedParamsInterface[]
-  } else {
+  let oscConfig: OscConfig
+  try {
+    oscConfig = readOscConfig(currentAviId, log)
+  } catch (error) {
+    log.warn('Current avatar OSC config not found:', error)
     return { upload: false, saveMessage: 'Current avatar data files not found' }
   }
+
+  let resolvedParams: DesktopParameter[]
+  try {
+    resolvedParams = resolveDesktopParameters(db, loadedJson.valuedParams, oscConfig, log)
+  } catch (error) {
+    log.error('Cannot resolve imported parameters:', error)
+    return { upload: false, saveMessage: 'Could not map saved parameters to this avatar' }
+  }
+
+  if (resolvedParams.length === 0) {
+    log.warn('No saved parameters matched current avatar')
+    return { upload: false, saveMessage: 'No saved parameters matched this avatar' }
+  }
+
+  loadedJson = { ...loadedJson, valuedParams: resolvedParams }
 
   if (loadedJson?.nsfw) {
     const userResponse = await showDialogNoSound(
@@ -110,8 +93,7 @@ export async function uploadConfigAndApply(
   }
 
   if (nsfwResponse === 0) {
-    const valuedParams = Array.isArray(loadedJson.valuedParams) ? loadedJson.valuedParams : []
-    upload = applyConfig(log, valuedParams, OSC_CLIENT)
+    upload = applyConfig(log, resolvedParams, OSC_CLIENT)
   } else {
     log.info('Upload cancelled by user due to NSFW warning')
     upload = false

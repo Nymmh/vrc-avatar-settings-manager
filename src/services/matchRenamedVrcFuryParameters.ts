@@ -1,6 +1,6 @@
 import type { Logger } from 'electron-log'
 import { VF_PREFIX_REGEX } from '../helpers/excludedParameters.ts'
-import type { OscParameter, ParameterMapping } from './resolveParameters'
+import type { OscParameter, ParameterMapping } from './resolveParameters.ts'
 
 const HASH_PREFIX = /^(?:\/avatar\/parameters\/)?VF_[A-Za-z0-9]{8}_/
 
