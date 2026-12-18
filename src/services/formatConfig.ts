@@ -2,11 +2,8 @@ import Database from 'better-sqlite3'
 import { Logger } from 'electron-log'
 import { getSaveFaceTrackingSetting } from '../database/getSaveFaceTrackingSetting'
 import { FT_EXCLUDED, FT_REGEX, isExcluded } from '../helpers/excludedParameters'
-import { isWritableInput, resolveParameters, type OscConfig } from './resolveParameters'
-
-export interface DesktopParameter extends valuedParamsInterface {
-  name: string
-}
+import { isWritableInput, resolveParameters } from './resolveParameters'
+import type { NamedParameter, OscConfig } from '../types/parameterResolution'
 
 function isFaceTrackingParameter(name: string): boolean {
   return FT_EXCLUDED.has(name) || FT_REGEX.test(name)
@@ -25,10 +22,10 @@ export function resolveDesktopParameters(
   saved: valuedParamsInterface[],
   oscConfig: OscConfig,
   log: Logger
-): DesktopParameter[] {
+): NamedParameter[] {
   const saveFaceTracking = getSaveFaceTrackingSetting(db, log)
   const resolved = resolveParameters(saved, oscConfig, log)
-  const result: DesktopParameter[] = []
+  const result: NamedParameter[] = []
 
   for (const parameter of resolved) {
     const name = parameter.name

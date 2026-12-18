@@ -5,8 +5,8 @@ import { Database } from 'better-sqlite3'
 import { saveConfig } from './saveConfig'
 import { showDialogNoSound } from '../services/showDialogNoSound'
 import { readOscConfig } from '../file/readOscConfig'
-import { resolveDesktopParameters, type DesktopParameter } from '../services/formatConfig'
-import { type OscConfig } from '../services/resolveParameters'
+import { resolveDesktopParameters } from '../services/formatConfig'
+import type { NamedParameter, OscConfig } from '../types/parameterResolution'
 import { applyConfig } from '../services/applyConfig'
 
 export async function uploadConfigAndApply(
@@ -65,7 +65,7 @@ export async function uploadConfigAndApply(
     return { upload: false, saveMessage: 'Current avatar data files not found' }
   }
 
-  let resolvedParams: DesktopParameter[]
+  let resolvedParams: NamedParameter[]
   try {
     resolvedParams = resolveDesktopParameters(db, loadedJson.valuedParams, oscConfig, log)
   } catch (error) {

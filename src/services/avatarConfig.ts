@@ -8,7 +8,10 @@ import { lookForConfig } from '../file/lookForConfig'
 import { lookForCache } from '../file/lookForCache'
 import { cleanJson } from '../helpers/cleanJson'
 
-const vrcPath = path.join(process.env.APPDATA!.replace('Roaming', 'LocalLow'), 'VRChat/VRChat')
+const vrcPath = path.join(
+  process.env.APPDATA!.replace(/Roaming([\\/]?)$/, 'LocalLow$1'),
+  'VRChat/VRChat'
+)
 export function avatarConfig(
   db: Database,
   avatarId: string,

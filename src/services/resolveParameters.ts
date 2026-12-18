@@ -1,43 +1,15 @@
 import type { Logger } from 'electron-log'
 import { isExcluded, VF_PREFIX_REGEX } from '../helpers/excludedParameters.ts'
 import { matchRenamedVrcFuryParameters } from './matchRenamedVrcFuryParameters.ts'
-
-export interface OscParameter {
-  name: string
-  input?: { address: string; type: string }
-  output?: { address: string; type: string }
-}
-
-export interface OscConfig {
-  id?: string
-  parameters: OscParameter[]
-}
-
-export interface ParameterMapping {
-  entry: valuedParamsInterface & { name: string }
-  target: OscParameter
-}
-
-interface NestedParameterPair {
-  inner: string
-  outer: string
-  path: string
-  depth: number
-}
-
-interface PreparedSavedEntry {
-  entry: ParameterMapping['entry']
-  fullTarget: OscParameter | undefined
-}
-
-interface ResolvedMapping extends ParameterMapping {
-  isDirectMatch: boolean
-}
-
-interface ResolvedEntry {
-  sourceName: string
-  parameter: valuedParamsInterface
-}
+import type {
+  NestedParameterPair,
+  OscConfig,
+  OscParameter,
+  ParameterMapping,
+  PreparedSavedEntry,
+  ResolvedEntry,
+  ResolvedMapping
+} from '../types/parameterResolution.ts'
 
 const WRITABLE_INPUT_TYPES = new Set(['Float', 'Int', 'Bool'])
 

@@ -1,6 +1,7 @@
 import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
-import { resolveParameters, type OscConfig } from '../services/resolveParameters.ts'
+import { resolveParameters } from '../services/resolveParameters.ts'
+import type { OscConfig } from '../types/parameterResolution.ts'
 
 function createTestLogger(): { warnings: string[]; warn: (message: string) => void } {
   const warnings: string[] = []

@@ -114,27 +114,30 @@ export const FT_EXCLUDED = new Set([
   'FT/EyeSyncMix'
 ])
 
+const OPT_PARAM_PREFIX = '(?:\\/avatar\\/parameters\\/)?'
+const VF_ANY_PREFIX = '(?:VF[ _]?\\d+(?:\\.\\d+)*[_/]|VF_[A-Za-z0-9]{8}_)'
+
 export const REGEX_EXCLUDED = [
   /\/LastSynced$/,
-  /^(?:\/avatar\/parameters\/)?VF[ _]?\d+(?:\.\d+)*[_/]SyncIndex\d+$/,
-  /^(?:\/avatar\/parameters\/)?VF[ _]?\d+(?:\.\d+)*[_/]TC_current_tracking/,
-  /^(?:\/avatar\/parameters\/)?VF[ _]?\d+(?:\.\d+)*[_/]SyncData/,
+  new RegExp(`^${OPT_PARAM_PREFIX}${VF_ANY_PREFIX}SyncIndex\\d+$`),
+  new RegExp(`^${OPT_PARAM_PREFIX}${VF_ANY_PREFIX}TC_current_tracking`),
+  new RegExp(`^${OPT_PARAM_PREFIX}${VF_ANY_PREFIX}SyncData`),
   /^(?:\/avatar\/parameters\/)?FT\/v2\//,
-  /^(?:\/avatar\/parameters\/)?VF[ _]?\d+(?:\.\d+)*[_/]SyncPointer$/,
-  /^(?:\/avatar\/parameters\/)?VF[ _]?\d+(?:\.\d+)*[_/]TC_current/,
-  /^(?:\/avatar\/parameters\/)?VF[ _]?\d+(?:\.\d+)*[_/]TC_FullControllerBuilder/,
-  /^(?:\/avatar\/parameters\/)?VF[ _]?\d+(?:\.\d+)*[_/]TC_merged_trackingEyes$/,
-  /^(?:\/avatar\/parameters\/)?VF[ _]?\d+(?:\.\d+)*[_/]TC_VRC[ _]Avatar[ _]Descriptor_tracking/,
-  /^(?:\/avatar\/parameters\/)?VF[ _]?\d+(?:\.\d+)*[_/]timeSinceLoad$/,
-  /^(?:\/avatar\/parameters\/)?VF[ _]?\d+(?:\.\d+)*[_/]counter$/,
-  /^(?:\/avatar\/parameters\/)?VF[ _]?\d+(?:\.\d+)*[_/]ScaleFactor_b$/,
-  /^(?:\/avatar\/parameters\/)?VF[ _]?\d+(?:\.\d+)*[_/]ScaleFactorDiff$/,
+  new RegExp(`^${OPT_PARAM_PREFIX}${VF_ANY_PREFIX}SyncPointer$`),
+  new RegExp(`^${OPT_PARAM_PREFIX}${VF_ANY_PREFIX}TC_current`),
+  new RegExp(`^${OPT_PARAM_PREFIX}${VF_ANY_PREFIX}TC_FullControllerBuilder`),
+  new RegExp(`^${OPT_PARAM_PREFIX}${VF_ANY_PREFIX}TC_merged_trackingEyes$`),
+  new RegExp(`^${OPT_PARAM_PREFIX}${VF_ANY_PREFIX}TC_VRC[ _]Avatar[ _]Descriptor_tracking`),
+  new RegExp(`^${OPT_PARAM_PREFIX}${VF_ANY_PREFIX}timeSinceLoad$`),
+  new RegExp(`^${OPT_PARAM_PREFIX}${VF_ANY_PREFIX}counter$`),
+  new RegExp(`^${OPT_PARAM_PREFIX}${VF_ANY_PREFIX}ScaleFactor_b$`),
+  new RegExp(`^${OPT_PARAM_PREFIX}${VF_ANY_PREFIX}ScaleFactorDiff$`),
   /^(?:\/avatar\/parameters\/)?VF[ _]\d+(?:\.\d+)*$/,
   /^(?:\/avatar\/parameters\/)?VF_(?![A-Za-z0-9]{8}_)\d+(?:\.\d+)*[a-z]/,
-  /^(?:\/avatar\/parameters\/)?VF_\d+(?:\.\d+)*_One$/,
-  /^(?:\/avatar\/parameters\/)?VF_\d+(?:\.\d+)*_True$/,
+  /^(?:\/avatar\/parameters\/)?(?:VF_\d+(?:\.\d+)*_|VF_[A-Za-z0-9]{8}_)One$/,
+  /^(?:\/avatar\/parameters\/)?(?:VF_\d+(?:\.\d+)*_|VF_[A-Za-z0-9]{8}_)True$/,
   /^(?:\/avatar\/parameters\/)?VFH\/Version/,
-  /^(?:\/avatar\/parameters\/)?VF[ _]?\d+(?:\.\d+)*[_/]FT\/Debug$/,
+  new RegExp(`^${OPT_PARAM_PREFIX}${VF_ANY_PREFIX}FT/Debug$`),
   /^(?:\/avatar\/parameters\/)?FT\/Debug$/,
   /^(?:\/avatar\/parameters\/)?VF[ _]N$/,
   /^(?:\/avatar\/parameters\/)?VF[ _]2022\.3\.22f1$/
