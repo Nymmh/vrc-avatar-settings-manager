@@ -14,4 +14,21 @@ export interface OSCConnection {
   stop: () => Promise<void>
 }
 
+export interface OSCQueryExtensions {
+  ACCESS: boolean
+  VALUE: boolean
+  RANGE: boolean
+  DESCRIPTION: boolean
+  TAGS: boolean
+  CRITICAL: boolean
+  CLIPMODE: boolean
+}
+
+export interface OSCQueryHostInfo {
+  EXTENSIONS: OSCQueryExtensions
+  OSC_IP: string
+  OSC_PORT: number
+  OSC_TRANSPORT: 'UDP' | 'TCP'
+}
+
 export type { OSCStartupStatus } from './oscStartupStatus'

@@ -1,5 +1,6 @@
 import { Server } from 'node-osc'
 import { Logger } from 'electron-log'
+import { OSC_LOOPBACK_HOST } from './oscEndpoints'
 
 export function oscServer(log: Logger, PORT: number, signal?: AbortSignal): Promise<Server> {
   signal?.throwIfAborted()
@@ -8,11 +9,11 @@ export function oscServer(log: Logger, PORT: number, signal?: AbortSignal): Prom
   return new Promise((resolve, reject) => {
     let settled = false
 
-    const server = new Server(PORT, '0.0.0.0', () => {
+    const server = new Server(PORT, OSC_LOOPBACK_HOST, () => {
       if (settled) return
       settled = true
       signal?.removeEventListener('abort', onAbort)
-      log.info(`Server listening on port: ${PORT}`)
+      log.info(`Server listening on ${OSC_LOOPBACK_HOST}:${server.port}`)
       resolve(server)
     })
 

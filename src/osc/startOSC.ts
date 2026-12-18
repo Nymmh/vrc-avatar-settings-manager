@@ -6,6 +6,7 @@ import type { OSCConnection, OSCReceiver, OSCStartupStatus } from '../types/osc'
 import { oscQuery } from './oscQuery'
 import { oscServer } from './oscServer'
 import { oscClient } from './oscClient'
+import { OSC_HTTP_BIND_HOST, OSC_LOOPBACK_HOST } from './oscEndpoints'
 import { randomNumber } from '../helpers/randomNumber'
 
 export async function startOSC(
@@ -87,9 +88,10 @@ export async function startOSC(
       let operation = 'OSC startup'
       if (error instanceof Error && 'syscall' in error) {
         if (!server && error.syscall === 'bind')
-          operation = `OSC UDP bind on 0.0.0.0:${previousPort}`
+          operation = `OSC UDP bind on ${OSC_LOOPBACK_HOST}:${previousPort}`
+
         if (server && error.syscall === 'listen')
-          operation = `OSCQuery TCP bind on 0.0.0.0:${previousPort}`
+          operation = `OSCQuery TCP bind on ${OSC_HTTP_BIND_HOST}:${previousPort}`
       }
 
       log.error(`${operation} failed (attempt ${attempt}):`, error)

@@ -1,6 +1,7 @@
 import { app } from 'electron'
 import path from 'path'
 import fs from 'fs'
+import { randomUUID } from 'node:crypto'
 
 let cachedPaths: {
   folderPath: string
@@ -26,6 +27,13 @@ export function checkDataFolder(): {
   fs.mkdirSync(avatarConfigData, { recursive: true })
   fs.mkdirSync(avatarData, { recursive: true })
   fs.mkdirSync(fullExport, { recursive: true })
+
+  for (const directory of [folderPath, avatarConfigData, avatarData, fullExport]) {
+    const probe = path.join(directory, `.asm-write-check-${randomUUID()}`)
+
+    fs.writeFileSync(probe, '', { flag: 'wx' })
+    fs.unlinkSync(probe)
+  }
 
   cachedPaths = { folderPath, avatarConfigData, avatarData, fullExport }
 

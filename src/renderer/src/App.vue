@@ -324,10 +324,15 @@ const getLowPerformanceModeSetting = async (): Promise<void> => {
 
 onMounted(() => {
   cleanupOSCStartup = window.appApi.onOSCStartupStatus((status) => {
-    if (lastOSCStartup?.attempt === status.attempt && lastOSCStartup.state === status.state) return
+    const isSame =
+      lastOSCStartup?.attempt === status.attempt && lastOSCStartup.state === status.state
+
+    if (isSame && lastOSCStartup?.message === status.message) return
 
     lastOSCStartup = status
     oscStartupStatus.value = status
+
+    if (isSame) return
 
     if (status.state === 'ready') {
       pushNotification({

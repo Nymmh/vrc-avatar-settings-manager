@@ -2,13 +2,15 @@ import http, { type IncomingMessage, type ServerResponse } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import type { Worker } from 'node:worker_threads'
 import type { Logger } from 'electron-log'
+import type { OSCQueryExtensions, OSCQueryHostInfo } from '../types/osc'
+import { OSC_HTTP_BIND_HOST, OSC_LOOPBACK_HOST } from './oscEndpoints'
 import createDiscoveryWorker from './oscDiscoveryWorker?nodeWorker'
 
 const serviceName = 'Nymh-avatar-settings-manager'
 const discoveryTimeoutMs = 15_000
 const goodbyeTimeoutMs = 3_000
 const discoveryRetryMs = 5_000
-const extensions = {
+const extensions: OSCQueryExtensions = {
   ACCESS: true,
   VALUE: true,
   RANGE: true,
@@ -48,6 +50,7 @@ export class OSCQueryService {
   private stopped = false
   private rejectBind?: (error: Error) => void
   private boundPort: number
+  private loggedHostInfoRequest = false
 
   constructor(
     port: number,
@@ -85,7 +88,7 @@ export class OSCQueryService {
           this.boundPort = (this.server.address() as AddressInfo).port
           resolve()
         })
-        this.server.listen(this.boundPort, '0.0.0.0')
+        this.server.listen(this.boundPort, OSC_HTTP_BIND_HOST)
       })
     } finally {
       this.rejectBind = undefined
@@ -227,13 +230,8 @@ export class OSCQueryService {
 
     const attribute = url.search.slice(1)
     if (attribute === 'HOST_INFO') {
-      this.respond(response, {
-        EXTENSIONS: extensions,
-        OSC_IP: '0.0.0.0',
-        OSC_PORT: this.port,
-        OSC_TRANSPORT: 'UDP'
-      })
-
+      this.logFirstHostInfoRequest(request)
+      this.respond(response, this.buildHostInfo())
       return
     }
 
@@ -255,6 +253,25 @@ export class OSCQueryService {
     }
 
     this.respond(response, attribute ? { [attribute]: node[attribute] } : node)
+  }
+
+  private logFirstHostInfoRequest(request: IncomingMessage): void {
+    if (this.loggedHostInfoRequest) return
+
+    this.loggedHostInfoRequest = true
+    const remoteAddress = request.socket.remoteAddress ?? 'unknown'
+    this.log.info(
+      `OSCQuery HOST_INFO requested from ${remoteAddress} (advertising ${OSC_LOOPBACK_HOST}:${this.port})`
+    )
+  }
+
+  private buildHostInfo(): OSCQueryHostInfo {
+    return {
+      EXTENSIONS: extensions,
+      OSC_IP: OSC_LOOPBACK_HOST,
+      OSC_PORT: this.port,
+      OSC_TRANSPORT: 'UDP'
+    }
   }
 
   private respond(response: ServerResponse, value: unknown): void {
