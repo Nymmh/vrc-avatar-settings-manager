@@ -1,17 +1,18 @@
 import type { Logger } from 'electron-log'
 import { VF_PREFIX_REGEX } from '../helpers/excludedParameters.ts'
-import type { OscParameter, ParameterMapping } from './resolveParameters'
+import type {
+  OscParameter,
+  ParameterMapping,
+  VrcFuryCandidateTarget,
+  VrcFuryNameParts,
+  VrcFurySavedChoice
+} from '../types/parameterResolution.ts'
 
 const HASH_PREFIX = /^(?:\/avatar\/parameters\/)?VF_[A-Za-z0-9]{8}_/
 
-function splitVrcFuryName(name: string):
-  | {
-      path: string
-      owner: string
-      hashed: boolean
-    }
-  | undefined {
+function splitVrcFuryName(name: string): VrcFuryNameParts | undefined {
   let path = name
+  let depth = 0
   let hashed = false
 
   while (path) {
@@ -21,6 +22,7 @@ function splitVrcFuryName(name: string):
     if (!prefix) break
     hashed ||= hash !== null
     path = path.slice(prefix[0].length)
+    depth++
   }
 
   if (!path || path === name) return undefined
@@ -28,8 +30,37 @@ function splitVrcFuryName(name: string):
   return {
     path,
     owner: name.slice(0, name.length - path.length),
+    depth,
     hashed
   }
+}
+
+function selectMenuCopyChoice(
+  choices: VrcFurySavedChoice[],
+  targetDepth: number
+): VrcFurySavedChoice | undefined {
+  if (choices.length < 2) return undefined
+
+  let minDepth = Infinity
+  for (const choice of choices) {
+    if (choice.depth < minDepth) minDepth = choice.depth
+  }
+
+  const shallowest = choices.filter((choice) => choice.depth === minDepth)
+  if (shallowest.length !== 1) return undefined
+
+  const menuChoice = shallowest[0]
+  for (const choice of choices) {
+    if (choice === menuChoice) continue
+    if (choice.depth <= menuChoice.depth || !choice.owner.endsWith(menuChoice.owner)) {
+      return undefined
+    }
+  }
+
+  if (targetDepth <= menuChoice.depth) return menuChoice
+
+  const depthMatches = choices.filter((choice) => choice.depth === targetDepth)
+  return depthMatches.length === 1 ? depthMatches[0] : undefined
 }
 
 export function matchRenamedVrcFuryParameters(
@@ -38,35 +69,36 @@ export function matchRenamedVrcFuryParameters(
   legacyName: (name: string) => string,
   log: Pick<Logger, 'warn'>
 ): ParameterMapping[] {
-  const candidates = targets.flatMap((target) => {
+  const candidates: VrcFuryCandidateTarget[] = []
+  for (const target of targets) {
     const parts = splitVrcFuryName(target.name)
+    if (!parts) continue
 
-    return parts
-      ? [
-          {
-            ...parts,
-            legacyPath: legacyName(parts.path),
-            target
-          }
-        ]
-      : []
-  })
+    candidates.push({
+      ...parts,
+      legacyPath: legacyName(parts.path),
+      target
+    })
+  }
 
-  type Choice = { entry: ParameterMapping['entry']; owner: string }
-  const choices = new Map<(typeof candidates)[number], Choice[]>()
+  const choices = new Map<VrcFuryCandidateTarget, VrcFurySavedChoice[]>()
 
   for (const entry of entries) {
     const parts = splitVrcFuryName(entry.name)
-    const path = parts && (entry.nameFormat === 'exact' ? parts.path : legacyName(parts.path))
-    const matches = parts
-      ? candidates.filter(
-          (candidate) =>
-            (parts.hashed || candidate.hashed) &&
-            (entry.nameFormat === 'exact' ? candidate.path : candidate.legacyPath) === path
-        )
-      : []
+    if (!parts) {
+      log.warn(`Missing parameter mapping: ${entry.name}. Skipping saved parameter.`)
+      continue
+    }
 
-    if (!parts || matches.length === 0) {
+    const isExact = entry.nameFormat === 'exact'
+    const entryPath = isExact ? parts.path : legacyName(parts.path)
+    const matches = candidates.filter(
+      (candidate) =>
+        (parts.hashed || candidate.hashed) &&
+        (isExact ? candidate.path : candidate.legacyPath) === entryPath
+    )
+
+    if (matches.length === 0) {
       log.warn(`Missing parameter mapping: ${entry.name}. Skipping saved parameter.`)
       continue
     }
@@ -79,48 +111,56 @@ export function matchRenamedVrcFuryParameters(
     const candidate = matches[0]
     const group = choices.get(candidate) ?? []
 
-    group.push({ entry, owner: parts.owner })
+    group.push({ entry, owner: parts.owner, depth: parts.depth })
     choices.set(candidate, group)
   }
 
-  const owners = new Map<string, Set<string>>()
+  const linkedOwners = new Map<string, Set<string>>()
   for (const [candidate, group] of choices) {
     if (group.length !== 1) continue
 
-    const source = group[0].owner
-    const linked = owners.get(source) ?? new Set<string>()
+    const sourceOwner = group[0].owner
+    const linked = linkedOwners.get(sourceOwner) ?? new Set<string>()
 
     linked.add(candidate.owner)
-    owners.set(source, linked)
+    linkedOwners.set(sourceOwner, linked)
   }
 
   const mappings: ParameterMapping[] = []
   for (const [candidate, group] of choices) {
     let choicesWithValues = group.filter(({ entry }) => entry.value !== undefined)
-
     if (choicesWithValues.length === 0) choicesWithValues = group
 
-    const values = new Set(
+    const distinctValues = new Set(
       choicesWithValues.map(({ entry }) =>
         typeof entry.value === 'boolean' ? Number(entry.value) : entry.value
       )
     )
 
-    if (values.size > 1) {
-      choicesWithValues = choicesWithValues.filter(({ owner }) => {
-        const linked = owners.get(owner)
+    let selectedChoice = choicesWithValues[0]
+
+    if (distinctValues.size > 1) {
+      const ownerMatched = choicesWithValues.filter(({ owner }) => {
+        const linked = linkedOwners.get(owner)
         return linked?.size === 1 && linked.has(candidate.owner)
       })
 
-      if (choicesWithValues.length !== 1) {
-        log.warn(
-          `Ambiguous saved VRCFury values for ${candidate.target.name}. Skipping saved parameters.`
-        )
-        continue
+      if (ownerMatched.length === 1) {
+        selectedChoice = ownerMatched[0]
+      } else {
+        const disambiguationPool = ownerMatched.length > 1 ? ownerMatched : choicesWithValues
+        const menuChoice = selectMenuCopyChoice(disambiguationPool, candidate.depth)
+        if (!menuChoice) {
+          log.warn(
+            `Ambiguous saved VRCFury values for ${candidate.target.name}. Skipping saved parameters.`
+          )
+          continue
+        }
+        selectedChoice = menuChoice
       }
     }
 
-    mappings.push({ target: candidate.target, entry: choicesWithValues[0].entry })
+    mappings.push({ target: candidate.target, entry: selectedChoice.entry })
   }
 
   return mappings

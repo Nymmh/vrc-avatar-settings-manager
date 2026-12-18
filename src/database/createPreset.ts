@@ -17,6 +17,10 @@ export async function createPreset(
   try {
     log.info('Trying to create preset...')
     const aviData = await avatarConfig(db, avatarId, mainWindow, pendingChanges, log)
+    if (!Array.isArray(aviData?.valuedParams)) {
+      log.warn(`Skipping preset ${presetId} update: avatar snapshot unavailable`)
+      return
+    }
 
     db.transaction(() => {
       const existingUqid = checkIfPresetExists(db, avatarId, presetId, log)
@@ -28,9 +32,9 @@ export async function createPreset(
       VALUES (?, ?)
       ON CONFLICT(avatarId) DO NOTHING
       `
-      ).run(avatarId, aviData?.name || 'Unknown')
+      ).run(avatarId, aviData.name || 'Unknown')
 
-      const presetName = name === undefined ? aviData?.name + ' Preset ' + presetId : name
+      const presetName = name === undefined ? `${aviData.name || ''} Preset ${presetId}` : name
 
       db.prepare(
         `
@@ -45,13 +49,7 @@ export async function createPreset(
           ELSE name
         END
         `
-      ).run(
-        uqid,
-        avatarId,
-        presetName,
-        aviData?.name || '',
-        JSON.stringify(aviData?.valuedParams || [])
-      )
+      ).run(uqid, avatarId, presetName, aviData.name || '', JSON.stringify(aviData.valuedParams))
 
       if (!existingUqid) {
         db.prepare(

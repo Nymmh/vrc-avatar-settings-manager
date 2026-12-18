@@ -64,12 +64,17 @@ export class ASMStorage {
     return true
   }
 
-  setPendingChangesBulk(changes: Map<string, unknown>): boolean {
+  canSetPendingChangesBulk(changes: Map<string, unknown>): boolean {
     if (changes.size > MAX_PENDING_CHANGES) return false
     for (const [address, payload] of changes) {
       if (!this.isValidPendingChange(address, payload)) return false
     }
 
+    return true
+  }
+
+  setPendingChangesBulk(changes: Map<string, unknown>): boolean {
+    if (!this.canSetPendingChangesBulk(changes)) return false
     this.pendingChanges = new Map(changes)
     return true
   }

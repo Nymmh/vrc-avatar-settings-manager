@@ -1,20 +1,19 @@
-import path from 'path'
-import fs from 'fs'
 import { Logger } from 'electron-log'
 import { BrowserWindow } from 'electron'
 import Database from 'better-sqlite3'
 import { Client } from 'node-osc'
+import { readOscConfig } from '../file/readOscConfig'
+import { resolveDesktopParameters } from '../services/formatConfig'
+import type { OscConfig } from '../types/parameterResolution'
 import { applyConfig } from '../services/applyConfig'
-import { resolveParameters } from '../services/resolveParameters'
 import { showDialogNoSound } from '../services/showDialogNoSound'
 import { ASMStorage } from '../main/ASMStorage'
-import { lookForConfig } from '../file/lookForConfig'
-import { lookForCache } from '../file/lookForCache'
-import { formatConfig } from '../services/formatConfig'
-import { cleanJson } from '../helpers/cleanJson'
 import { getApplyConfigBufferSetting } from '../database/getApplyConfigBufferSetting'
 
-const vrcPath = path.join(process.env.APPDATA!.replace('Roaming', 'LocalLow'), 'VRChat/VRChat')
+// Workaround for some avis having issue updating params, it will be a setting in the app to toggle
+// We basically buffer a default value to force it to change on the next update
+const APPLY_BUFFER_THRESHOLD = 0.9
+const APPLY_BUFFER_VALUE = 0.75
 
 export async function applyFromSaved(
   log: Logger,
@@ -78,93 +77,76 @@ export async function applyFromSaved(
       }
     }
 
-    const aviConfig = lookForConfig(currentAvatarId, vrcPath, log)
-    const aviCache = lookForCache(currentAvatarId, vrcPath, log)
-
-    if (!aviConfig || !aviCache) {
-      log.warn('Avatar config or cache file not found... could not apply')
+    let oscConfig: OscConfig
+    try {
+      oscConfig = readOscConfig(currentAvatarId, log)
+    } catch (error) {
+      log.warn('Avatar OSC config unavailable; could not apply:', error)
       return false
     }
 
-    log.info('Found avatar config and cache files')
-
-    const aviConfigData = cleanJson(fs.readFileSync(path.join(vrcPath, 'OSC', aviConfig), 'utf-8'))
-    const aviCacheData = cleanJson(
-      fs.readFileSync(path.join(vrcPath, 'LocalAvatarData', aviCache), 'utf-8')
-    )
-
-    parameters = resolveParameters(parameters, JSON.parse(aviConfigData), log)
-
-    const paramMap = new Map<string, unknown>(
-      parameters
-        .filter(
-          (param): param is valuedParamsInterface & { name: string } =>
-            typeof param.name === 'string'
-        )
-        .map((param) => [param.name, param.value])
-    )
-
-    const formattedDataConfig = formatConfig(db, aviConfigData, aviCacheData, paramMap, log)
-
-    paramMap.clear()
-
-    parameters = formattedDataConfig.valuedParams as valuedParamsInterface[]
-    const formattedParamValueMap = new Map<string, unknown>()
-
-    for (let i = 0; i < parameters.length; i++) {
-      const param = parameters[i]
-      if (typeof param === 'string' || param.name === undefined) continue
-      formattedParamValueMap.set(param.name, param.value)
+    const paramsToApply = resolveDesktopParameters(db, parameters, oscConfig, log)
+    if (paramsToApply.length === 0) {
+      log.warn('No saved parameters matched current avatar; could not apply')
+      return false
     }
 
-    const pendingChanges = storage.getPendingChanges()
-    const setPendingChanges = new Map<string, unknown>()
+    const pendingPreview = storage.getPendingChanges()
+    const bufferParams: valuedParamsInterface[] = []
+    const useApplyBuffer = getApplyConfigBufferSetting(db, log)
 
-    for (let i = 0; i < parameters.length; i++) {
-      const param = parameters[i]
-      if (typeof param === 'string' || param.name === undefined) continue
-      setPendingChanges.set(param.name, param.value)
+    for (const parameter of paramsToApply) {
+      const previousValue = pendingPreview.get(parameter.name)
+      const needsBuffer =
+        useApplyBuffer &&
+        parameter.type === 'f' &&
+        typeof previousValue === 'number' &&
+        previousValue >= APPLY_BUFFER_THRESHOLD &&
+        previousValue !== parameter.value
+
+      if (needsBuffer) {
+        bufferParams.push({ ...parameter, value: APPLY_BUFFER_VALUE })
+      }
+
+      pendingPreview.set(parameter.name, parameter.value)
     }
 
-    if (!storage.setPendingChangesBulk(setPendingChanges)) {
+    if (!storage.canSetPendingChangesBulk(pendingPreview)) {
       log.warn('Config parameters exceed pending-state limits or contain unsupported values')
       return false
     }
-    setPendingChanges.clear()
 
-    const checkApplyBuffer = getApplyConfigBufferSetting(db, log)
-
-    if (checkApplyBuffer) {
-      // Workaround for some avis having issue updating params, it will be a setting in the app to toggle
-      // We basically buffer the value to 0.75 to force it to change on the next update
-      // Issue has only been found with params at 1.0~ so i just used 0.9 :teehee:
-      let bufferParamsMap: Map<string, unknown> | null = null
-
-      if (pendingChanges.size > 0) {
-        for (const [name, value] of pendingChanges) {
-          const targetValue = formattedParamValueMap.get(name)
-
-          if (typeof value === 'number' && value >= 0.9 && value !== targetValue) {
-            if (bufferParamsMap === null) {
-              bufferParamsMap = new Map<string, unknown>()
-            }
-            bufferParamsMap.set(name, 0.75)
-          }
-        }
-      }
-
-      if (bufferParamsMap !== null) {
-        const bufferConfig = formatConfig(db, aviConfigData, aviCacheData, bufferParamsMap, log)
-        const bufferParams = bufferConfig.valuedParams as valuedParamsInterface[]
-        await applyConfig(log, bufferParams, OSC_CLIENT)
-      }
-
-      bufferParamsMap?.clear()
+    if (storage.getCurrentAvatarId() !== currentAvatarId) {
+      log.warn('Active avatar changed before applying saved config; aborting')
+      return false
     }
 
-    formattedParamValueMap.clear()
+    if (bufferParams.length > 0) {
+      const bufferApplied = await applyConfig(log, bufferParams, OSC_CLIENT)
+      if (!bufferApplied) {
+        log.warn('Apply buffer pass failed; continuing with target parameters')
+      }
 
-    return await applyConfig(log, parameters, OSC_CLIENT)
+      if (storage.getCurrentAvatarId() !== currentAvatarId) {
+        log.warn('Active avatar changed during apply buffer pass; aborting')
+        return false
+      }
+    }
+
+    const applied = await applyConfig(log, paramsToApply, OSC_CLIENT)
+
+    if (applied && storage.getCurrentAvatarId() === currentAvatarId) {
+      const latestPending = storage.getPendingChanges()
+      for (const parameter of paramsToApply) {
+        latestPending.set(parameter.name, parameter.value)
+      }
+
+      if (!storage.setPendingChangesBulk(latestPending)) {
+        log.warn('Could not update pending state after applying config')
+      }
+    }
+
+    return applied
   } catch (e) {
     log.error('Error applying config from saved:', e)
     return false
