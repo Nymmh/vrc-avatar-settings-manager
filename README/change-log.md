@@ -1,3 +1,21 @@
+# Version ?
+
+## Changes
+
+- Update checks now start independently of OSC startup
+- Background update check failures now log quietly
+
+## Additions
+
+- Added an Update section in Settings with status
+- Added Check for Updates button
+- Added Install Update button
+
+## Fixes
+
+- Updates now require the pre-update backup to pass before installing
+- Fixed update listener and pending check during shutdown
+
 # Version 1.2.3 - 2026-12-18
 
 ## Fixes

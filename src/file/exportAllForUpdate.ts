@@ -20,6 +20,15 @@ export async function exportAllForUpdate(
       .all() as exportAllConfigsInterface[]
 
     if (a.length === 0) {
+      const savedConfigRow = db.prepare(`SELECT COUNT(*) AS count FROM avatars`).get() as
+        | { count: number }
+        | undefined
+
+      if (!savedConfigRow || savedConfigRow.count === 0) {
+        log.info('No saved avatars found; skipping pre-update backup.')
+        return { success: true, message: 'No saved data to back up.' }
+      }
+
       log.error('No avatars found to export')
       return { success: false, message: 'No avatars found to export.' }
     }

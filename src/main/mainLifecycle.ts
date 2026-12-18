@@ -8,7 +8,9 @@ import icon from '../../resources/icon.png?asset'
 import { syncAllAvatarNames } from '../database/syncAllAvatarNames'
 import { checkDataFolder } from '../file/checkDataFolder'
 import { startOSC } from '../osc/startOSC'
+import type { AppUpdateController } from '../types/appUpdate'
 import type { OSCConnection } from '../types/osc'
+import { registerAppUpdateNotifications } from './appUpdateNotifications'
 import { registerOSCStartupNotifications } from './oscStartupNotifications'
 import { OSCHandler } from '../osc/oscHandler'
 import { ASMStorage } from './ASMStorage'
@@ -24,6 +26,7 @@ let oscConnection: OSCConnection | null = null
 let avatarDB: ReturnType<typeof avatarDatabase> | null = null
 let asmStorage: ASMStorage | null = null
 let vrchatMonitor: VRChatMonitor | null = null
+let appUpdater: AppUpdateController | null = null
 
 export async function openWindow(signal: AbortSignal): Promise<void> {
   if (mainWindow && !mainWindow.isDestroyed()) {
@@ -173,6 +176,32 @@ export async function startLifecycle(
     return vrchatMonitor?.skipVRChatCheck() ?? false
   })
 
+  const reportAppUpdate = registerAppUpdateNotifications(ipcMain, () => mainWindow)
+
+  handleIpc('checkForAppUpdates', async (event) => {
+    if (event.sender !== mainWindow?.webContents) {
+      return { state: 'error', manual: true, message: 'Unauthorized update request.' }
+    }
+
+    if (!appUpdater) {
+      return { state: 'idle', manual: true, message: 'Updater is still initializing.' }
+    }
+
+    return appUpdater.checkForUpdates(true)
+  })
+
+  handleIpc('installAppUpdate', async (event) => {
+    if (event.sender !== mainWindow?.webContents) {
+      return { success: false, message: 'Unauthorized update install request.' }
+    }
+
+    if (!appUpdater) {
+      return { success: false, message: 'Updater is still initializing.' }
+    }
+
+    return appUpdater.installUpdate()
+  })
+
   await openWindow(signal)
   if (signal.aborted) return
   if (!mainWindow) {
@@ -181,10 +210,28 @@ export async function startLifecycle(
   }
   syncAllAvatarNames(log, avatarDB)
 
+  void Promise.resolve(update(log, avatarDB, signal, reportAppUpdate))
+    .then((controller) => {
+      if (!controller) {
+        return
+      }
+
+      if (signal.aborted) {
+        controller.stop()
+        return
+      }
+
+      appUpdater = controller
+    })
+    .catch((error) => {
+      if (!signal.aborted) {
+        log.error('Update initialization failed:', error)
+      }
+    })
+
   beginStage('OSC')
   await setupOSC(signal, avatarDB)
   if (!oscConnection || signal.aborted) return
-  await update(log, avatarDB)
 
   log.info('App is ready')
 }
@@ -192,6 +239,8 @@ export async function startLifecycle(
 export async function stopLifecycle(): Promise<void> {
   try {
     log.info('Meow Meow is shutting down...')
+    appUpdater?.stop()
+    appUpdater = null
     await oscConnection?.stop()
   } catch (e) {
     log.error('Error stopping OSC during shutdown: ', e)

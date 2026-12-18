@@ -1,5 +1,6 @@
 <script lang="ts" setup>
-import { onMounted, onUnmounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref } from 'vue'
+import type { AppUpdateStatus } from '../../../types/appUpdate'
 import { appStorage } from '../composables/appStorage'
 import { handleChangeView } from '@renderer/composables/changeView'
 import Button from '../components/Button.vue'
@@ -10,7 +11,36 @@ const appStore = appStorage()
 
 let intervalLogUpdate: number | null = null
 let cleanupParameterRate: (() => void) | null = null
+let cleanupAppUpdate: (() => void) | null = null
 const logFileSize = ref('0MB')
+const appVersion = ref('')
+const updateStatus = ref<AppUpdateStatus>({
+  state: 'idle',
+  message: 'Updates have not been checked yet.'
+})
+const isUpdateBusy = computed(
+  () =>
+    updateStatus.value.state === 'checking' ||
+    updateStatus.value.state === 'downloading' ||
+    updateStatus.value.state === 'installing'
+)
+const checkUpdateButtonLabel = computed(() => {
+  if (updateStatus.value.state === 'checking') {
+    return 'Checking...'
+  }
+
+  if (updateStatus.value.state === 'downloading') {
+    return typeof updateStatus.value.progress === 'number'
+      ? `Downloading (${updateStatus.value.progress}%)...`
+      : 'Downloading...'
+  }
+
+  if (updateStatus.value.state === 'installing') {
+    return 'Installing...'
+  }
+
+  return 'Check for Updates'
+})
 const saveFaceTracking = ref(false)
 const copyForDiscord = ref(false)
 const applyConfigBuffer = ref(false)
@@ -226,7 +256,87 @@ const handleImport = async (): Promise<void> => {
   })
 }
 
+const getAppVersion = async (): Promise<void> => {
+  appVersion.value = await window.appApi.appVersion()
+}
+
+const subscribeToAppUpdates = (): void => {
+  cleanupAppUpdate = window.appApi.onAppUpdateStatus((status: AppUpdateStatus) => {
+    updateStatus.value = status
+  })
+}
+
+const handleCheckForUpdates = async (): Promise<void> => {
+  if (isUpdateBusy.value) {
+    return
+  }
+
+  const status = await window.appApi.checkForAppUpdates()
+  updateStatus.value = status
+
+  if (status.state === 'up-to-date') {
+    emit('notification', {
+      type: 'success',
+      title: 'Up to Date',
+      text: status.message
+    })
+    return
+  }
+
+  if (status.state === 'downloaded') {
+    emit('notification', {
+      type: 'success',
+      title: 'Update Ready',
+      text: status.message
+    })
+    return
+  }
+
+  if (status.state === 'downloading' || status.state === 'available') {
+    emit('notification', {
+      type: 'info',
+      title: 'Update Available',
+      text: status.message
+    })
+    return
+  }
+
+  if (status.state === 'unavailable') {
+    emit('notification', {
+      type: 'warn',
+      title: 'Updates Unavailable',
+      text: status.message
+    })
+    return
+  }
+
+  if (status.state === 'error') {
+    emit('notification', {
+      type: 'error',
+      title: 'Update Check Failed',
+      text: status.message
+    })
+  }
+}
+
+const handleInstallUpdate = async (): Promise<void> => {
+  if (updateStatus.value.state !== 'downloaded') {
+    return
+  }
+
+  const res = await window.appApi.installAppUpdate()
+  if (!res.success) {
+    emit('notification', {
+      type: 'error',
+      title: 'Update Cancelled',
+      text: res.message
+    })
+  }
+}
+
 onMounted(() => {
+  getAppVersion()
+  subscribeToAppUpdates()
   getLogFileSize()
   getSaveFaceTrackingSetting()
   getCopyForDiscordSetting()
@@ -243,6 +353,7 @@ onUnmounted(() => {
     clearInterval(intervalLogUpdate)
   }
   cleanupParameterRate?.()
+  cleanupAppUpdate?.()
 })
 
 const openTerms = (): void => {
@@ -394,6 +505,32 @@ const emit = defineEmits(['notification'])
             </div>
           </Card>
         </div>
+
+        <Card>
+          <div class="settings__content">
+            <h2 class="settings__title">Updates</h2>
+            <div class="settings__card-content">
+              <p v-if="appVersion">Current version: {{ appVersion }}</p>
+              <p>{{ updateStatus.message }}</p>
+              <div class="settings__card-button-group">
+                <Button
+                  :label="checkUpdateButtonLabel"
+                  :small="true"
+                  tooltip="Check for a newer version of ASM"
+                  @click="handleCheckForUpdates"
+                />
+                <Button
+                  v-if="updateStatus.state === 'downloaded'"
+                  label="Install Update"
+                  :small="true"
+                  :hero="true"
+                  tooltip="Back up saved data and install the downloaded update"
+                  @click="handleInstallUpdate"
+                />
+              </div>
+            </div>
+          </div>
+        </Card>
 
         <Card>
           <div class="settings__content">

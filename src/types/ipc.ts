@@ -1,3 +1,4 @@
+import type { AppUpdateStatus } from './appUpdate'
 import type { OSCStartupStatus } from './oscStartupStatus'
 import type { saveConfigInterface } from './saveConfigInterface'
 import type { loadConfigInterface } from './loadConfigInterface'
@@ -26,6 +27,8 @@ interface appInvokeInterface {
   setApplyConfigBufferSetting: (value: boolean) => boolean
   getLowPerformanceModeSetting: () => boolean
   setLowPerformanceModeSetting: (value: boolean) => boolean
+  checkForAppUpdates: () => AppUpdateStatus
+  installAppUpdate: () => operationResultInterface
 }
 
 export interface savedPresetInterface {
@@ -99,6 +102,7 @@ type invokeApiType<Channels extends ipcChannelType> = {
 }
 
 export interface ipcEventInterface {
+  'app-update-status': AppUpdateStatus
   'osc-startup-status': OSCStartupStatus
   parameterRateUpdate: string
   'vrchat-status-changed': { isRunning: boolean }
@@ -114,6 +118,7 @@ type subscriptionType<Ei extends keyof ipcEventInterface> = (
 ) => () => void
 
 export type appApiInterface = invokeApiType<keyof appInvokeInterface> & {
+  onAppUpdateStatus: subscriptionType<'app-update-status'>
   onOSCStartupStatus: subscriptionType<'osc-startup-status'>
   parameterRateUpdate: subscriptionType<'parameterRateUpdate'>
   onVRChatStatusChanged: subscriptionType<'vrchat-status-changed'>

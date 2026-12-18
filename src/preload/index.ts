@@ -30,6 +30,11 @@ function subscribe<Ei extends keyof ipcEventInterface>(
 
 const appApi: appApiInterface = {
   skipVRChatCheck: () => invoke('skipVRChatCheck'),
+  onAppUpdateStatus: (callback) => {
+    const unsubscribe = subscribe('app-update-status', callback)
+    ipcRenderer.send('app-update-subscribe')
+    return unsubscribe
+  },
   onOSCStartupStatus: (callback) => {
     const unsubscribe = subscribe('osc-startup-status', callback)
     ipcRenderer.send('osc-startup-subscribe')
@@ -52,7 +57,9 @@ const appApi: appApiInterface = {
   getApplyConfigBufferSetting: () => invoke('getApplyConfigBufferSetting'),
   setApplyConfigBufferSetting: (value) => invoke('setApplyConfigBufferSetting', value),
   getLowPerformanceModeSetting: () => invoke('getLowPerformanceModeSetting'),
-  setLowPerformanceModeSetting: (value) => invoke('setLowPerformanceModeSetting', value)
+  setLowPerformanceModeSetting: (value) => invoke('setLowPerformanceModeSetting', value),
+  checkForAppUpdates: () => invoke('checkForAppUpdates'),
+  installAppUpdate: () => invoke('installAppUpdate')
 }
 
 const avatarApi: avatarApiInterface = {
