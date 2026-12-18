@@ -2,7 +2,7 @@
 
 ## Changes
 
-- Trying to open ASM a second time will not bring the existing window to focus
+- Trying to open ASM a second time will now bring the existing window to focus
 - ASM will now check that it can write to its data and export locations at start up
 
 ## Additions
