@@ -185,9 +185,10 @@ export class VRChatMonitor {
     this.clearOSCWait()
     this.oscConnectedAt = null
     this.connectionAttempt++
+    const attempt = this.connectionAttempt
     this.reportOSCStatus({
       state: 'waiting-osc',
-      attempt: this.connectionAttempt,
+      attempt,
       vrchatCheckSkipped: this.vrchatCheckSkipped,
       message: this.vrchatCheckSkipped
         ? 'Waiting for an OSC response...'
@@ -197,16 +198,53 @@ export class VRChatMonitor {
     this.oscWaitTimeout = setTimeout(() => {
       this.oscWaitTimeout = null
       this.log.warn(
-        `No OSC response from VRC after ${this.OSC_WAIT_TIMEOUT / 1000} seconds (attempt ${this.connectionAttempt}). Still waiting...`
+        `No OSC response from VRC after ${this.OSC_WAIT_TIMEOUT / 1000} seconds (attempt ${attempt}). Still waiting...`
       )
       this.reportOSCStatus({
         state: 'failed',
-        attempt: this.connectionAttempt,
+        attempt,
         vrchatCheckSkipped: this.vrchatCheckSkipped,
         message:
           'No OSC response received.\nEnable OSC in VRChat under Options > OSC.\nStill waiting for OSC...'
       })
+      void this.hitOscQueryAfterTimeout(attempt)
     }, this.OSC_WAIT_TIMEOUT)
+  }
+
+  private async hitOscQueryAfterTimeout(attempt: number): Promise<void> {
+    if (typeof this.vrchatLog.getAvatarIdFromOscQuery !== 'function') {
+      return
+    }
+
+    let avatarId: string | null = null
+    try {
+      avatarId = await this.vrchatLog.getAvatarIdFromOscQuery()
+    } catch (error) {
+      this.log.error('Error hitting OSCQuery after timeout:', error)
+      return
+    }
+
+    if (!this.isRunning || this.oscConnectedAt !== null || this.connectionAttempt !== attempt) {
+      return
+    }
+
+    if (!avatarId) {
+      this.log.info(
+        `OSCQuery hit did not find an active avatar (attempt ${attempt}). OSC might be disabled`
+      )
+      return
+    }
+
+    this.log.warn(
+      `OSCQuery is active (avatar ${avatarId}), but no inbound OSC UDP packets were received (attempt ${attempt}).`
+    )
+    this.reportOSCStatus({
+      state: 'failed',
+      attempt,
+      vrchatCheckSkipped: this.vrchatCheckSkipped,
+      message:
+        'OSC is enabled, but ASM is not receiving OSC packets.\nToggle OSC off and on in VRC.\nStill waiting for OSC...'
+    })
   }
 
   async handleOSCMessage(data: unknown[]): Promise<void> {
