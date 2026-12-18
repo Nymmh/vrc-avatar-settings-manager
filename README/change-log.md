@@ -1,3 +1,9 @@
+# Version 1.2.3 - 2026-12-18
+
+## Fixes
+
+- Fixed updater sometimes closing without opening the installer
+
 # Version 1.2.2 - 2026-12-18
 
 ## Changes

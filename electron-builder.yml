@@ -29,6 +29,7 @@ nsis:
   allowToChangeInstallationDirectory: true
   oneClick: false
   perMachine: true
+  packElevateHelper: true
   license: README/terms.txt
   installerSidebar: build/sidebar.bmp
   uninstallerSidebar: build/sidebar.bmp
