@@ -512,7 +512,7 @@ const emit = defineEmits(['notification'])
             <div class="settings__card-content">
               <p v-if="appVersion">Current version: {{ appVersion }}</p>
               <p>{{ updateStatus.message }}</p>
-              <div class="settings__card-button-group">
+              <div class="settings__card-button-group settings__card-button-group--centered">
                 <Button
                   :label="checkUpdateButtonLabel"
                   :small="true"
@@ -614,6 +614,10 @@ const emit = defineEmits(['notification'])
     display: flex;
     flex-flow: row;
     gap: 8px;
+
+    &--centered {
+      justify-content: center;
+    }
   }
 }
 </style>
