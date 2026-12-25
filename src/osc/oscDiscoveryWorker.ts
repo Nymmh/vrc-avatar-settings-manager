@@ -9,6 +9,13 @@ async function advertise(): Promise<void> {
   const responder = getResponder()
   const service = responder.createService(workerData as ServiceOptions)
 
+  service.on('name-change', (name) => {
+    parentPort?.postMessage({ type: 'name-change', name })
+  })
+  service.on('hostname-change', (hostname) => {
+    parentPort?.postMessage({ type: 'hostname-change', hostname })
+  })
+
   await service.advertise()
 
   parentPort.postMessage('ready')

@@ -59,7 +59,10 @@ const appApi: appApiInterface = {
   getLowPerformanceModeSetting: () => invoke('getLowPerformanceModeSetting'),
   setLowPerformanceModeSetting: (value) => invoke('setLowPerformanceModeSetting', value),
   checkForAppUpdates: () => invoke('checkForAppUpdates'),
-  installAppUpdate: () => invoke('installAppUpdate')
+  installAppUpdate: () => invoke('installAppUpdate'),
+  getOSCPortSettings: () => invoke('getOSCPortSettings'),
+  setOSCPortSettings: (settings) => invoke('setOSCPortSettings', settings),
+  testOSCPortConnection: (settings) => invoke('testOSCPortConnection', settings)
 }
 
 const avatarApi: avatarApiInterface = {

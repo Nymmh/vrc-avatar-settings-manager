@@ -10,7 +10,8 @@ import {
 import { VRChatLogMonitor } from '../file/getVRChatLog'
 import { OSCHandler } from '../osc/oscHandler'
 import { isDuplicateAvatarChange } from '../osc/isDuplicateAvatarChange'
-import type { OSCStartupStatus } from '../types/osc'
+import { logLocalNetworkSummary } from '../helpers/networkDiagnostics'
+import type { OSCListenerControls, OSCStartupStatus } from '../types/osc'
 
 export class VRChatMonitor {
   private isRunning: boolean | null = null
@@ -34,9 +35,16 @@ export class VRChatMonitor {
     avatarChangedAt: number
   } | null = null
   private oscWaitTimeout: NodeJS.Timeout | null = null
+  private oscWaitStartedAt: number | null = null
   private connectionAttempt: number = 0
+  private rejectedOscMessages: number = 0
+  private rejectedOscSamples: string[] = []
+  private recoveryAttempts: number = 0
+  private loggedNetworkSummary: boolean = false
   private readonly POLL_INTERVAL = 5000 // 5 seconds
   private readonly OSC_WAIT_TIMEOUT = 15000
+  private readonly MAX_OSC_RECOVERY_ATTEMPTS = 3
+  private readonly MAX_REJECTED_SAMPLES = 3
 
   constructor(
     private log: Logger,
@@ -44,7 +52,8 @@ export class VRChatMonitor {
     private storage: ASMStorage,
     private vrchatLog: VRChatLogMonitor,
     private oscHandler: OSCHandler,
-    private reportOSCStatus: (status: OSCStartupStatus) => void
+    private reportOSCStatus: (status: OSCStartupStatus) => void,
+    private oscControls?: OSCListenerControls
   ) {}
 
   async start(shutdown?: AbortSignal): Promise<void> {
@@ -89,6 +98,8 @@ export class VRChatMonitor {
         this.clearOSCWait()
         this.oscConnectedAt = null
         this.pendingOSC = null
+        this.recoveryAttempts = 0
+        this.loggedNetworkSummary = false
         this.storage.cleanState()
         this.vrchatLog.stop()
         this.reportWaitingForVRChat()
@@ -118,12 +129,18 @@ export class VRChatMonitor {
     this.clearOSCWait()
     this.oscConnectedAt = null
     this.pendingOSC = null
+    this.recoveryAttempts = 0
+    this.loggedNetworkSummary = false
     this.vrchatLog.stop()
     this.log.info('VRChat monitor stopped')
   }
 
   getStatus(): boolean {
     return this.isRunning === true
+  }
+
+  isOSCConnected(): boolean {
+    return this.oscConnectedAt !== null
   }
 
   skipVRChatCheck(): boolean {
@@ -181,18 +198,23 @@ export class VRChatMonitor {
     })
   }
 
-  private waitForOSC(): void {
+  private waitForOSC(message?: string): void {
     this.clearOSCWait()
     this.oscConnectedAt = null
+    this.oscWaitStartedAt = Date.now()
+    this.rejectedOscMessages = 0
+    this.rejectedOscSamples = []
     this.connectionAttempt++
     const attempt = this.connectionAttempt
     this.reportOSCStatus({
       state: 'waiting-osc',
       attempt,
       vrchatCheckSkipped: this.vrchatCheckSkipped,
-      message: this.vrchatCheckSkipped
-        ? 'Waiting for an OSC response...'
-        : 'VRChat is running.\nWaiting for an OSC response...'
+      message:
+        message ??
+        (this.vrchatCheckSkipped
+          ? 'Waiting for an OSC response...'
+          : 'VRChat is running.\nWaiting for an OSC response...')
     })
 
     this.oscWaitTimeout = setTimeout(() => {
@@ -200,28 +222,18 @@ export class VRChatMonitor {
       this.log.warn(
         `No OSC response from VRC after ${this.OSC_WAIT_TIMEOUT / 1000} seconds (attempt ${attempt}). Still waiting...`
       )
-      this.reportOSCStatus({
-        state: 'failed',
-        attempt,
-        vrchatCheckSkipped: this.vrchatCheckSkipped,
-        message:
-          'No OSC response received.\nEnable OSC in VRChat under Options > OSC.\nStill waiting for OSC...'
-      })
-      void this.hitOscQueryAfterTimeout(attempt)
+      void this.handleOSCWaitTimeout(attempt)
     }, this.OSC_WAIT_TIMEOUT)
   }
 
-  private async hitOscQueryAfterTimeout(attempt: number): Promise<void> {
-    if (typeof this.vrchatLog.getAvatarIdFromOscQuery !== 'function') {
-      return
-    }
-
+  private async handleOSCWaitTimeout(attempt: number): Promise<void> {
     let avatarId: string | null = null
-    try {
-      avatarId = await this.vrchatLog.getAvatarIdFromOscQuery()
-    } catch (error) {
-      this.log.error('Error hitting OSCQuery after timeout:', error)
-      return
+    if (typeof this.vrchatLog.getAvatarIdFromOscQuery === 'function') {
+      try {
+        avatarId = await this.vrchatLog.getAvatarIdFromOscQuery()
+      } catch (error) {
+        this.log.error('Error hitting OSCQuery after timeout:', error)
+      }
     }
 
     if (!this.isRunning || this.oscConnectedAt !== null || this.connectionAttempt !== attempt) {
@@ -229,15 +241,77 @@ export class VRChatMonitor {
     }
 
     if (!avatarId) {
+      await this.logVRChatOscAdvertisement(attempt)
+      if (!this.isRunning || this.oscConnectedAt !== null || this.connectionAttempt !== attempt) {
+        return
+      }
+
       this.log.info(
-        `OSCQuery hit did not find an active avatar (attempt ${attempt}). OSC might be disabled`
+        `OSCQuery hit did not find an active avatar (attempt ${attempt}), OSC might be disabled in VRC`
       )
+
+      this.reportOSCStatus({
+        state: 'failed',
+        attempt,
+        vrchatCheckSkipped: this.vrchatCheckSkipped,
+        message:
+          'No OSC response received.\nEnable OSC in VRChat under Options > OSC.\nStill waiting for OSC...'
+      })
       return
     }
 
+    const diagnostics = this.formatInboundDiagnostics()
     this.log.warn(
-      `OSCQuery is active (avatar ${avatarId}), but no inbound OSC UDP packets were received (attempt ${attempt}).`
+      `VRC OSCQuery is active (avatar ${avatarId}), no usable OSC messages arrived (attempt ${attempt}: ${diagnostics})`
     )
+
+    await this.logVRChatOscAdvertisement(attempt)
+    if (!this.isRunning || this.oscConnectedAt !== null || this.connectionAttempt !== attempt) {
+      return
+    }
+
+    if (!this.loggedNetworkSummary) {
+      this.loggedNetworkSummary = true
+      logLocalNetworkSummary(this.log)
+    }
+
+    // port and adapter rotate
+    // because heck vrc
+    // we got no packets
+    if (this.oscControls && this.recoveryAttempts < this.MAX_OSC_RECOVERY_ATTEMPTS) {
+      const recoveryAttempt = ++this.recoveryAttempts
+      const recoveryMessage =
+        `OSC is enabled, but ASM has not received OSC packets yet.\n` +
+        `Retrying OSC connection (${recoveryAttempt}/${this.MAX_OSC_RECOVERY_ATTEMPTS})...`
+
+      this.log.info(`Trying OSC recovery (${recoveryAttempt}/${this.MAX_OSC_RECOVERY_ATTEMPTS})`)
+      this.reportOSCStatus({
+        state: 'waiting-osc',
+        attempt,
+        vrchatCheckSkipped: this.vrchatCheckSkipped,
+        message: recoveryMessage
+      })
+
+      let recovered = false
+      try {
+        recovered = await this.oscControls.recover(
+          recoveryAttempt - 1,
+          () => this.oscConnectedAt !== null
+        )
+      } catch (error) {
+        this.log.error('OSC recovery failed:', error)
+      }
+
+      if (!this.isRunning || this.oscConnectedAt !== null || this.connectionAttempt !== attempt) {
+        return
+      }
+
+      if (recovered) {
+        this.waitForOSC(recoveryMessage)
+        return
+      }
+    }
+
     this.reportOSCStatus({
       state: 'failed',
       attempt,
@@ -247,8 +321,59 @@ export class VRChatMonitor {
     })
   }
 
+  private formatInboundDiagnostics(): string {
+    const diag = this.oscControls?.getDiagnostics()
+    const samplesSuffix =
+      this.rejectedOscSamples.length > 0
+        ? `, rejected samples: ${this.rejectedOscSamples.join(', ')}`
+        : ''
+
+    if (!diag) {
+      return `${this.rejectedOscMessages} rejected${samplesSuffix}`
+    }
+
+    const senders = diag.senders.length > 0 ? diag.senders.join(', ') : 'none'
+    return `${diag.rawDatagrams} UDP packets, ${diag.oscMessages} OSC messages, ${diag.oscBundles} bundles, ${this.rejectedOscMessages} rejected${samplesSuffix}, senders: ${senders}`
+  }
+
+  private recordRejectedMessage(address?: unknown, payload?: unknown): void {
+    if (this.oscConnectedAt !== null) return
+    this.rejectedOscMessages++
+    if (this.rejectedOscSamples.length >= this.MAX_REJECTED_SAMPLES) return
+
+    const addrText =
+      typeof address === 'string' && address.length > 0 ? address.slice(0, 80) : typeof address
+    const sample = `${addrText}(${typeof payload})`
+    if (!this.rejectedOscSamples.includes(sample)) {
+      this.rejectedOscSamples.push(sample)
+    }
+  }
+
+  private async logVRChatOscAdvertisement(attempt: number): Promise<void> {
+    if (typeof this.vrchatLog.getOscAdvertisementDiagnostics !== 'function') {
+      return
+    }
+
+    try {
+      const info = await this.vrchatLog.getOscAdvertisementDiagnostics()
+      if (!info) return
+
+      const hostInfoSummary = info.hostInfoError
+        ? `unreachable (${info.hostInfoError})`
+        : `${info.hostInfoIp ?? 'unknown'}:${info.hostInfoPort ?? 'unknown'}`
+      this.log.info(
+        `VRC OSC info (attempt ${attempt}): ${info.serviceName ?? 'none'}, OSCQuery ${info.oscQueryPort ?? 'none'}, OSC ${info.oscPort ?? 'none'}, host ${hostInfoSummary}`
+      )
+    } catch (error) {
+      this.log.error('Error reading VRC OSC info:', error)
+    }
+  }
+
   async handleOSCMessage(data: unknown[]): Promise<void> {
-    if (!Array.isArray(data)) return
+    if (!Array.isArray(data)) {
+      this.recordRejectedMessage('non-array', data)
+      return
+    }
     if (this.oscConnectedAt === null || this.pendingOSC) {
       const [address, payload] = data
       const isAvatarChange =
@@ -263,8 +388,10 @@ export class VRChatMonitor {
           typeof payload === 'string' ||
           (typeof payload === 'number' && Number.isFinite(payload))
         )
-      )
+      ) {
+        this.recordRejectedMessage(address, payload)
         return
+      }
 
       const isParameter =
         address.startsWith('/avatar/parameters/') && address.length > '/avatar/parameters/'.length
@@ -273,15 +400,19 @@ export class VRChatMonitor {
       if (
         !confirmsConnection &&
         (!this.pendingOSC?.avatarId || address === '/avatar/change' || !address.startsWith('/'))
-      )
+      ) {
+        this.recordRejectedMessage(address, payload)
         return
+      }
 
       if (!this.isRunning || this.pendingOSC) {
         if (
           address.length > MAX_PARAMETER_NAME_LENGTH + '/avatar/parameters/'.length ||
           (typeof payload === 'string' && payload.length > MAX_PARAMETER_STRING_LENGTH)
-        )
+        ) {
+          this.recordRejectedMessage(address, payload)
           return
+        }
 
         const receivedAt = Date.now()
         const pending = (this.pendingOSC ??= {
@@ -313,6 +444,17 @@ export class VRChatMonitor {
   private async dispatchOSCMessage(data: unknown[], receivedAt?: number): Promise<void> {
     if (this.oscConnectedAt === null) {
       this.oscConnectedAt = receivedAt ?? Date.now()
+      const elapsedMs =
+        this.oscWaitStartedAt !== null
+          ? Math.max(0, this.oscConnectedAt - this.oscWaitStartedAt)
+          : 0
+      const firstAddress = typeof data[0] === 'string' ? data[0].slice(0, 80) : 'unknown'
+
+      this.log.info(
+        `OSC connected on attempt ${this.connectionAttempt} in ${elapsedMs}ms (${firstAddress}, ${this.formatInboundDiagnostics()})`
+      )
+      this.recoveryAttempts = 0
+      this.loggedNetworkSummary = false
       this.clearOSCWait()
       this.reportOSCStatus({
         state: 'ready',

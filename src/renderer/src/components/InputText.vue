@@ -6,7 +6,7 @@ import { appStorage } from '../composables/appStorage'
 const appStore = appStorage()
 const lowPerformanceMode = computed(() => appStore.value.lowPerformanceMode)
 
-defineProps({
+const props = defineProps({
   placeholder: {
     type: String,
     default: ''
@@ -30,18 +30,32 @@ defineProps({
   error: {
     type: String,
     default: ''
+  },
+  instant: {
+    type: Boolean,
+    default: false
   }
 })
 
 const emit = defineEmits(['update:modelValue'])
 
-const handleInput = useDebounceFn((event: Event) => {
+const emitValue = (event: Event): void => {
   const target = event.target as HTMLInputElement
   emit('update:modelValue', {
     id: target.id,
     value: target.value
   })
-}, 150)
+}
+
+const debouncedInput = useDebounceFn(emitValue, 150)
+
+const handleInput = (event: Event): void => {
+  if (props.instant) {
+    emitValue(event)
+  } else {
+    debouncedInput(event)
+  }
+}
 </script>
 
 <template>

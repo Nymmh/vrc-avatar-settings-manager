@@ -53,6 +53,7 @@ const emit = defineEmits(['notification'])
   background-color: var(--color--card-glass-bg);
   border: 1px solid var(--color--card-glass-border);
   box-shadow: 0 8px 32px rgba(0, 0, 0, 0);
+  flex-shrink: 0;
   padding: 1rem;
   position: sticky;
   top: 0;

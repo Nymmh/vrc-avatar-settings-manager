@@ -8,8 +8,13 @@ import icon from '../../resources/icon.png?asset'
 import { syncAllAvatarNames } from '../database/syncAllAvatarNames'
 import { checkDataFolder } from '../file/checkDataFolder'
 import { startOSC } from '../osc/startOSC'
+import { canBindUdpPort, testOSCConnection } from '../osc/testOSCConnection'
 import type { AppUpdateController } from '../types/appUpdate'
-import type { OSCConnection } from '../types/osc'
+import type { OSCConnection, OSCStartupStatus } from '../types/osc'
+import type { OSCPortSettings, OSCPortStatus } from '../types/oscPorts'
+import { DEFAULT_OSC_SEND_PORT, validateOSCPortSettings } from '../helpers/oscPorts'
+import { getOSCPortSettings } from '../database/getOSCPortSettings'
+import { setOSCPortSettings } from '../database/setOSCPortSettings'
 import { registerAppUpdateNotifications } from './appUpdateNotifications'
 import { registerOSCStartupNotifications } from './oscStartupNotifications'
 import { OSCHandler } from '../osc/oscHandler'
@@ -23,9 +28,16 @@ import { VRChatLogMonitor } from '../file/getVRChatLog'
 
 let mainWindow: BrowserWindow | null = null
 let oscConnection: OSCConnection | null = null
+let getActiveOscReceivePort: (() => number | null) | null = null
+let pendingReceivePort: number | null = null
+let oscSessionController: AbortController | null = null
+let oscSetupPromise: Promise<void> | null = null
+let reportOSCStartup: ((status: OSCStartupStatus) => void) | null = null
+let oscReloadQueue: Promise<unknown> = Promise.resolve()
 let avatarDB: ReturnType<typeof avatarDatabase> | null = null
 let asmStorage: ASMStorage | null = null
 let vrchatMonitor: VRChatMonitor | null = null
+let vrchatLogMonitor: VRChatLogMonitor | null = null
 let appUpdater: AppUpdateController | null = null
 
 export async function openWindow(signal: AbortSignal): Promise<void> {
@@ -92,44 +104,188 @@ export async function openWindow(signal: AbortSignal): Promise<void> {
   }
 }
 
-async function setupOSC(signal: AbortSignal, db: ReturnType<typeof avatarDatabase>): Promise<void> {
-  const reportOSCStartup = registerOSCStartupNotifications(ipcMain, () => mainWindow)
-  const connection = await startOSC(log, reportOSCStartup, signal, (client) => {
-    if (!mainWindow || !asmStorage) throw new Error('App closed during OSC setup')
-    const handler = new OSCHandler(log, mainWindow, db, client, asmStorage)
-    const logMonitor = new VRChatLogMonitor(log, () => monitor.onNewLogFileFound())
-    const monitor = new VRChatMonitor(
+function currentActiveReceivePort(): number | null {
+  return oscConnection?.activeReceivePort ?? getActiveOscReceivePort?.() ?? null
+}
+
+function getCurrentOSCPortStatus(db: ReturnType<typeof avatarDatabase>): OSCPortStatus {
+  const saved = getOSCPortSettings(db, log)
+
+  return {
+    ...saved,
+    activeReceivePort: currentActiveReceivePort()
+  }
+}
+
+async function setupOSC(
+  appSignal: AbortSignal,
+  db: ReturnType<typeof avatarDatabase>,
+  portSettings: OSCPortSettings = getOSCPortSettings(db, log)
+): Promise<void> {
+  log.info(
+    `Loaded OSC ports: send ${portSettings.sendPort}, receive ${portSettings.receivePort ?? 'auto'}`
+  )
+  reportOSCStartup ??= registerOSCStartupNotifications(ipcMain, () => mainWindow)
+  const reportStatus = reportOSCStartup
+
+  const sessionController = new AbortController()
+  oscSessionController = sessionController
+  const sessionSignal = AbortSignal.any([appSignal, sessionController.signal])
+
+  const setup = (async () => {
+    const connection = await startOSC(
       log,
-      mainWindow,
-      asmStorage,
-      logMonitor,
-      handler,
-      reportOSCStartup
+      reportStatus,
+      sessionSignal,
+      (client, controls) => {
+        if (!mainWindow || !asmStorage) throw new Error('App closed during OSC setup')
+        const handler = new OSCHandler(log, mainWindow, db, client, asmStorage)
+        const logMonitor = new VRChatLogMonitor(log, () => monitor.onNewLogFileFound())
+        const monitor = new VRChatMonitor(
+          log,
+          mainWindow,
+          asmStorage,
+          logMonitor,
+          handler,
+          reportStatus,
+          controls
+        )
+        vrchatMonitor = monitor
+        vrchatLogMonitor = logMonitor
+        getActiveOscReceivePort = controls.getReceivePort
+
+        return {
+          start: () => monitor.start(sessionSignal),
+          handleMessage: (data) => {
+            void monitor.handleOSCMessage(data).catch((error) => {
+              log.error('Error handling OSC message:', error)
+            })
+          },
+          stop() {
+            monitor.stop()
+            handler.cleanup()
+          }
+        }
+      },
+      portSettings
     )
-    vrchatMonitor = monitor
+
+    if (!connection) return
+    if (sessionSignal.aborted || !mainWindow || !asmStorage) {
+      await connection.stop()
+      return
+    }
+
+    oscConnection = connection
+    asmStorage.setPendingState(false)
+  })()
+
+  oscSetupPromise = setup
+  pendingReceivePort = portSettings.receivePort
+
+  try {
+    await setup
+  } finally {
+    if (oscSetupPromise === setup) {
+      oscSetupPromise = null
+      pendingReceivePort = null
+    }
+  }
+}
+
+function reloadOSCWithSettings(
+  appSignal: AbortSignal,
+  db: ReturnType<typeof avatarDatabase>,
+  settings: OSCPortSettings
+): Promise<{ success: boolean; message: string; status?: OSCPortStatus }> {
+  const run = oscReloadQueue.then(async () => {
+    const { settings: nextSettings, error } = validateOSCPortSettings(settings)
+
+    if (!nextSettings) {
+      log.warn(
+        `Invalid OSC port update: send ${String(settings.sendPort)}, receive ${String(settings.receivePort ?? 'auto')}`
+      )
+      return {
+        success: false,
+        message: error ?? 'Invalid OSC port settings'
+      }
+    }
+
+    if (
+      nextSettings.receivePort !== null &&
+      nextSettings.receivePort !== currentActiveReceivePort()
+    ) {
+      const bindCheck = await canBindUdpPort(nextSettings.receivePort)
+
+      if (!bindCheck.ok) {
+        const message = `Receive port ${nextSettings.receivePort} is already in use or blocked (${bindCheck.code ?? 'error'}).`
+
+        log.warn(
+          `OSC port update failed: port ${nextSettings.receivePort} unavailable (${bindCheck.code ?? 'error'})`
+        )
+
+        return {
+          success: false,
+          message
+        }
+      }
+    }
+
+    if (appSignal.aborted) {
+      return {
+        success: false,
+        message: 'App is shutting down'
+      }
+    }
+
+    const saved = setOSCPortSettings(db, nextSettings, log)
+    if (!saved) {
+      return {
+        success: false,
+        message: 'Could not save OSC port settings'
+      }
+    }
+
+    log.info(
+      `Applying OSC ports: send ${nextSettings.sendPort}, receive ${nextSettings.receivePort ?? 'auto'}`
+    )
+
+    oscSessionController?.abort()
+    oscSessionController = null
+    const inFlightSetup = oscSetupPromise
+    const previousConnection = oscConnection
+    oscConnection = null
+    getActiveOscReceivePort = null
+    vrchatMonitor = null
+    vrchatLogMonitor = null
+
+    await Promise.allSettled([inFlightSetup, previousConnection?.stop()])
+
+    if (appSignal.aborted || !mainWindow || !asmStorage) {
+      return {
+        success: false,
+        message: 'App is shutting down'
+      }
+    }
+
+    asmStorage.cleanState()
+    asmStorage.setPendingState(true)
+
+    void setupOSC(appSignal, db, nextSettings).catch((err) => {
+      if (!appSignal.aborted) {
+        log.error('Failed to restart OSC with updated ports:', err)
+      }
+    })
 
     return {
-      start: () => monitor.start(signal),
-      handleMessage: (data) => {
-        void monitor.handleOSCMessage(data).catch((error) => {
-          log.error('Error handling OSC message:', error)
-        })
-      },
-      stop() {
-        monitor.stop()
-        handler.cleanup()
-      }
+      success: true,
+      message: 'OSC ports saved and reconnecting...',
+      status: getCurrentOSCPortStatus(db)
     }
   })
 
-  if (!connection) return
-  if (signal.aborted || !mainWindow || !asmStorage) {
-    await connection.stop()
-    return
-  }
-
-  oscConnection = connection
-  asmStorage.setPendingState(false)
+  oscReloadQueue = run.catch(() => {})
+  return run
 }
 
 export async function startLifecycle(
@@ -174,6 +330,66 @@ export async function startLifecycle(
   handleIpc('skipVRChatCheck', (event) => {
     if (event.sender !== mainWindow?.webContents) return false
     return vrchatMonitor?.skipVRChatCheck() ?? false
+  })
+
+  handleIpc('getOSCPortSettings', (event) => {
+    if (event.sender !== mainWindow?.webContents || !avatarDB) {
+      return {
+        sendPort: DEFAULT_OSC_SEND_PORT,
+        receivePort: null,
+        activeReceivePort: null
+      }
+    }
+    return getCurrentOSCPortStatus(avatarDB)
+  })
+
+  handleIpc('setOSCPortSettings', async (event, settings) => {
+    if (event.sender !== mainWindow?.webContents || !avatarDB) {
+      return {
+        success: false,
+        message: 'Could not update OSC ports'
+      }
+    }
+    return reloadOSCWithSettings(signal, avatarDB, settings)
+  })
+
+  handleIpc('testOSCPortConnection', async (event, settings) => {
+    if (event.sender !== mainWindow?.webContents) {
+      return {
+        success: false,
+        message: 'Could not test OSC connection'
+      }
+    }
+
+    const { settings: validSettings, error } = validateOSCPortSettings(settings)
+    if (!validSettings) {
+      return {
+        success: false,
+        message: error ?? 'Invalid OSC port settings'
+      }
+    }
+
+    await oscReloadQueue
+
+    return testOSCConnection({
+      settings: validSettings,
+      activeReceivePort: currentActiveReceivePort() ?? pendingReceivePort,
+      isOSCConnected: vrchatMonitor?.isOSCConnected() ?? false,
+
+      isVRChatRunning: async () => {
+        const running = await isVRChatRunning(signal, log)
+        return (
+          running === true ||
+          (vrchatMonitor?.isOSCConnected() ?? false) ||
+          (running === null && (vrchatMonitor?.getStatus() ?? false))
+        )
+      },
+      getVRChatDiagnostics: async () =>
+        (await (vrchatLogMonitor ?? new VRChatLogMonitor(log)).getOscAdvertisementDiagnostics(
+          true
+        )) ?? null,
+      log
+    })
   })
 
   const reportAppUpdate = registerAppUpdateNotifications(ipcMain, () => mainWindow)
@@ -241,7 +457,9 @@ export async function stopLifecycle(): Promise<void> {
     log.info('Meow Meow is shutting down...')
     appUpdater?.stop()
     appUpdater = null
-    await oscConnection?.stop()
+    oscSessionController?.abort()
+    oscSessionController = null
+    await Promise.allSettled([oscReloadQueue, oscSetupPromise, oscConnection?.stop()])
   } catch (e) {
     log.error('Error stopping OSC during shutdown: ', e)
   } finally {

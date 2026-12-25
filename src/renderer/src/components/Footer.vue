@@ -45,10 +45,13 @@ defineEmits(['notification'])
   box-shadow: 0 8px 32px rgba(0, 0, 0, 0);
   display: flex;
   flex-flow: row nowrap;
+  flex-shrink: 0;
   gap: 16px;
   justify-content: space-between;
   padding: 1rem;
+  position: relative;
   transition: box-shadow 0.25s ease-in-out;
+  width: 100%;
 
   &:hover {
     box-shadow:

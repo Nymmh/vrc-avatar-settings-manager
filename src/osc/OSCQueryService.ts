@@ -2,11 +2,24 @@ import http, { type IncomingMessage, type ServerResponse } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import type { Worker } from 'node:worker_threads'
 import type { Logger } from 'electron-log'
-import type { OSCQueryExtensions, OSCQueryHostInfo } from '../types/osc'
-import { OSC_HTTP_BIND_HOST, OSC_LOOPBACK_HOST } from './oscEndpoints'
+import type { OSCAdvertisedIpMode, OSCQueryExtensions, OSCQueryHostInfo } from '../types/osc'
 import createDiscoveryWorker from './oscDiscoveryWorker?nodeWorker'
+import {
+  normalizeIPv4Address,
+  OSC_HTTP_BIND_HOST,
+  OSC_LOOPBACK_HOST,
+  resolveAdvertisedOscIp
+} from './oscEndpoints'
 
-const serviceName = 'Nymh-avatar-settings-manager'
+export interface OSCQueryServiceOptions {
+  oscPort?: number
+  ipMode?: OSCAdvertisedIpMode
+  restrictedAddresses?: string[]
+}
+
+const serviceNamePrefix = 'Nymh-avatar-settings-manager'
+const maxLoggedRequests = 16
+const maxLoggedErrorResponses = 8
 const discoveryTimeoutMs = 15_000
 const goodbyeTimeoutMs = 3_000
 const discoveryRetryMs = 5_000
@@ -50,13 +63,30 @@ export class OSCQueryService {
   private stopped = false
   private rejectBind?: (error: Error) => void
   private boundPort: number
-  private loggedHostInfoRequest = false
+  private readonly targetOscPort?: number
+  private readonly advertisedIpMode: OSCAdvertisedIpMode
+  private readonly restrictedIps?: string[]
+  private readonly loggedRequests = new Set<string>()
+  private readonly loggedErrorResponses = new Set<string>()
 
   constructor(
-    port: number,
-    private readonly log: Logger
+    httpPort: number,
+    private readonly log: Logger,
+    options: OSCQueryServiceOptions = {}
   ) {
-    this.boundPort = port
+    this.boundPort = httpPort
+    this.targetOscPort = options.oscPort
+    this.advertisedIpMode = options.ipMode ?? 'local'
+
+    const sanitized: string[] = []
+    if (options.restrictedAddresses) {
+      for (const address of options.restrictedAddresses) {
+        const ip = normalizeIPv4Address(address)
+        if (ip && !sanitized.includes(ip)) sanitized.push(ip)
+      }
+    }
+
+    this.restrictedIps = sanitized.length > 0 ? sanitized : undefined
     this.server = http.createServer((request, response) => this.handleRequest(request, response))
     this.server.on('error', (error) => {
       if (this.rejectBind) this.rejectBind(error)
@@ -66,6 +96,22 @@ export class OSCQueryService {
 
   get port(): number {
     return this.boundPort
+  }
+
+  get oscPort(): number {
+    return this.targetOscPort ?? this.boundPort
+  }
+
+  get serviceName(): string {
+    return `${serviceNamePrefix}-${this.boundPort}`
+  }
+
+  get ipMode(): OSCAdvertisedIpMode {
+    return this.advertisedIpMode
+  }
+
+  get restrictedAddresses(): string[] | undefined {
+    return this.restrictedIps
   }
 
   start(): Promise<void> {
@@ -99,32 +145,50 @@ export class OSCQueryService {
   }
 
   private async advertise(): Promise<void> {
-    const worker = createDiscoveryWorker({
-      workerData: {
-        name: serviceName,
-        type: 'oscjson',
-        port: this.port,
-        protocol: 'tcp',
-        hostname: `${serviceName}._oscjson._tcp`
-      }
-    })
+    const workerData: Record<string, unknown> = {
+      name: this.serviceName,
+      type: 'oscjson',
+      port: this.port,
+      protocol: 'tcp'
+    }
+
+    if (this.restrictedIps && this.restrictedIps.length > 0) {
+      workerData.restrictedAddresses = this.restrictedIps
+    }
+
+    const worker = createDiscoveryWorker({ workerData })
     this.discovery = worker
     this.advertised = false
     let timer: NodeJS.Timeout | undefined
 
     try {
       await new Promise<void>((resolve, reject) => {
-        const onReady = (): void => {
-          if (this.stopped) return
-          this.advertised = true
-          resolve()
+        const onMessage = (message: unknown): void => {
+          if (message === 'ready') {
+            if (this.stopped || this.advertised) return
+            this.advertised = true
+            resolve()
+            return
+          }
+
+          if (message && typeof message === 'object' && 'type' in message) {
+            const event = message as { type?: unknown; name?: unknown; hostname?: unknown }
+
+            if (event.type === 'name-change' && typeof event.name === 'string') {
+              this.log.warn(`OSCQuery mDNS name changed to ${event.name}`)
+            } else if (event.type === 'hostname-change' && typeof event.hostname === 'string') {
+              this.log.warn(`OSCQuery mDNS hostname changed to ${event.hostname}`)
+            }
+          }
         }
         const fail = (error: unknown): void => {
-          worker.off('message', onReady)
-          reject(error)
+          if (!this.advertised) {
+            worker.off('message', onMessage)
+            reject(error)
+          }
         }
 
-        worker.once('message', onReady)
+        worker.on('message', onMessage)
         timer = setTimeout(
           () => fail(new Error('OSCQuery discovery timed out')),
           discoveryTimeoutMs
@@ -216,6 +280,7 @@ export class OSCQueryService {
 
   private handleRequest(request: IncomingMessage, response: ServerResponse): void {
     if (request.method !== 'GET') {
+      this.logErrorResponse(request, 400, request.url ?? '/')
       response.writeHead(400).end()
       return
     }
@@ -224,28 +289,38 @@ export class OSCQueryService {
     try {
       url = new URL(request.url ?? '/', 'http://localhost')
     } catch {
+      this.logErrorResponse(request, 400, request.url ?? '/')
       response.writeHead(400).end()
       return
     }
 
     const attribute = url.search.slice(1)
     if (attribute === 'HOST_INFO') {
-      this.logFirstHostInfoRequest(request)
-      this.respond(response, this.buildHostInfo())
+      const oscIp =
+        this.advertisedIpMode === 'loopback'
+          ? OSC_LOOPBACK_HOST
+          : resolveAdvertisedOscIp(request.socket.localAddress)
+      this.logRequest(request, 'HOST_INFO', oscIp)
+      this.respond(response, this.buildHostInfo(oscIp))
       return
     }
 
     if (attribute && !attributes.has(attribute)) {
+      this.logErrorResponse(request, 400, `${url.pathname}?${attribute}`)
       response.writeHead(400).end()
       return
     }
 
-    const node = nodes.get('/' + url.pathname.split('/').filter(Boolean).join('/'))
+    const nodePath = '/' + url.pathname.split('/').filter(Boolean).join('/')
+    const node = nodes.get(nodePath)
 
     if (!node) {
+      this.logErrorResponse(request, 404, nodePath)
       response.writeHead(404).end()
       return
     }
+
+    this.logRequest(request, attribute ? `${nodePath}?${attribute}` : nodePath)
 
     if (attribute === 'VALUE') {
       response.writeHead(204).end()
@@ -255,21 +330,47 @@ export class OSCQueryService {
     this.respond(response, attribute ? { [attribute]: node[attribute] } : node)
   }
 
-  private logFirstHostInfoRequest(request: IncomingMessage): void {
-    if (this.loggedHostInfoRequest) return
-
-    this.loggedHostInfoRequest = true
+  private logRequest(request: IncomingMessage, target: string, advertisedIp?: string): void {
     const remoteAddress = request.socket.remoteAddress ?? 'unknown'
+    const localAddress = request.socket.localAddress ?? 'unknown'
+    const key = `${target}|${remoteAddress}|${localAddress}`
+
+    if (this.loggedRequests.has(key) || this.loggedRequests.size >= maxLoggedRequests) return
+
+    this.loggedRequests.add(key)
+    const advertisedSuffix = advertisedIp
+      ? ` (advertising ${advertisedIp}:${this.oscPort}, ${this.advertisedIpMode})`
+      : ''
+
     this.log.info(
-      `OSCQuery HOST_INFO requested from ${remoteAddress} (advertising ${OSC_LOOPBACK_HOST}:${this.port})`
+      `OSCQuery ${target} requested from ${remoteAddress} on ${localAddress}${advertisedSuffix}`
     )
   }
 
-  private buildHostInfo(): OSCQueryHostInfo {
+  private logErrorResponse(request: IncomingMessage, status: number, target: string): void {
+    const remoteAddress = request.socket.remoteAddress ?? 'unknown'
+    const localAddress = request.socket.localAddress ?? 'unknown'
+    const method = request.method ?? 'UNKNOWN'
+    const key = `${status}|${method}|${target}|${remoteAddress}`
+
+    if (
+      this.loggedErrorResponses.has(key) ||
+      this.loggedErrorResponses.size >= maxLoggedErrorResponses
+    )
+      return
+
+    this.loggedErrorResponses.add(key)
+    this.log.warn(
+      `OSCQuery ${status} for ${method} ${target} from ${remoteAddress} on ${localAddress}`
+    )
+  }
+
+  private buildHostInfo(oscIp: string): OSCQueryHostInfo {
     return {
+      NAME: this.serviceName,
       EXTENSIONS: extensions,
-      OSC_IP: OSC_LOOPBACK_HOST,
-      OSC_PORT: this.port,
+      OSC_IP: oscIp,
+      OSC_PORT: this.oscPort,
       OSC_TRANSPORT: 'UDP'
     }
   }

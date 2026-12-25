@@ -1,6 +1,7 @@
 import path from 'node:path'
 import fsPromises from 'node:fs/promises'
 import { Logger } from 'electron-log'
+import { isValidPortNumber } from '../helpers/oscPorts'
 
 const vrcPath = path.join(process.env.APPDATA!.replace('Roaming', 'LocalLow'), 'VRChat/VRChat')
 const LOG_FILE_PREFIX = 'output_log_'
@@ -8,6 +9,39 @@ const LOG_FILE_SUFFIX = '.txt'
 const MAX_LOG_READ = 2 * 1024 * 1024 // 2MB
 
 const AVATAR_DATA_REGEX = /(Saving Avatar Data|Loading Avatar Data):([a-zA-Z0-9_-]+)/g
+const OSCQUERY_AD_REGEX = /Advertising Service (VRChat-Client-\S+) of type OSCQuery on (\d+)/g
+const OSC_AD_REGEX = /Advertising Service (VRChat-Client-\S+) of type OSC on (\d+)/g
+
+export interface VRChatOscAdvertisementInfo {
+  serviceName: string | null
+  oscQueryPort: number | null
+  oscPort: number | null
+}
+
+export interface VRChatOscDiagnostics extends VRChatOscAdvertisementInfo {
+  hostInfoIp: string | null
+  hostInfoPort: number | null
+  hostInfoError: string | null
+}
+
+function parseValidPort(value: string | undefined): number | null {
+  if (!value) return null
+  const port = Number(value)
+  return isValidPortNumber(port) ? port : null
+}
+
+function parseVRChatOscAdvertisements(content: string): VRChatOscAdvertisementInfo {
+  const oscQueryMatches = Array.from(content.matchAll(OSCQUERY_AD_REGEX))
+  const oscMatches = Array.from(content.matchAll(OSC_AD_REGEX))
+  const latestOscQuery = oscQueryMatches.at(-1)
+  const latestOsc = oscMatches.at(-1)
+
+  return {
+    serviceName: latestOscQuery?.[1] ?? latestOsc?.[1] ?? null,
+    oscQueryPort: parseValidPort(latestOscQuery?.[2]),
+    oscPort: parseValidPort(latestOsc?.[2])
+  }
+}
 
 interface VRChatLogFile {
   path: string
@@ -175,6 +209,82 @@ export class VRChatLogMonitor {
     return this.currentNewestFile
   }
 
+  private async readOscAdvertisements(logFile: VRChatLogFile): Promise<VRChatOscAdvertisementInfo> {
+    const logTail = await readLog(logFile.path, MAX_LOG_READ, false)
+    const tailAds = parseVRChatOscAdvertisements(logTail)
+
+    if (tailAds.oscQueryPort !== null && tailAds.oscPort !== null) return tailAds
+
+    const logStart = await readLog(logFile.path, MAX_LOG_READ, true)
+    const startAds = parseVRChatOscAdvertisements(logStart)
+
+    return {
+      serviceName: tailAds.serviceName ?? startAds.serviceName,
+      oscQueryPort: tailAds.oscQueryPort ?? startAds.oscQueryPort,
+      oscPort: tailAds.oscPort ?? startAds.oscPort
+    }
+  }
+
+  async getOscAdvertisementDiagnostics(
+    fallbackToNewest = false
+  ): Promise<VRChatOscDiagnostics | null> {
+    const logFile = this.getCurrentLog() ?? (fallbackToNewest ? await getNewestLog(this.log) : null)
+    if (!logFile) return null
+
+    try {
+      const ads = await this.readOscAdvertisements(logFile)
+
+      if (!ads.oscQueryPort) {
+        return {
+          ...ads,
+          hostInfoIp: null,
+          hostInfoPort: null,
+          hostInfoError: 'no OSCQuery port found in VRC log'
+        }
+      }
+
+      try {
+        const response = await fetch(`http://127.0.0.1:${ads.oscQueryPort}/?HOST_INFO`, {
+          signal: AbortSignal.timeout(2000),
+          redirect: 'error'
+        })
+
+        if (!response.ok) {
+          return {
+            ...ads,
+            hostInfoIp: null,
+            hostInfoPort: null,
+            hostInfoError: `HTTP ${response.status}`
+          }
+        }
+
+        const hostInfo = (await response.json()) as {
+          OSC_IP?: unknown
+          OSC_PORT?: unknown
+        } | null
+
+        return {
+          ...ads,
+          hostInfoIp: typeof hostInfo?.OSC_IP === 'string' ? hostInfo.OSC_IP : null,
+          hostInfoPort:
+            typeof hostInfo?.OSC_PORT === 'number' && isValidPortNumber(hostInfo.OSC_PORT)
+              ? hostInfo.OSC_PORT
+              : null,
+          hostInfoError: null
+        }
+      } catch (error) {
+        return {
+          ...ads,
+          hostInfoIp: null,
+          hostInfoPort: null,
+          hostInfoError: error instanceof Error ? error.message : String(error)
+        }
+      }
+    } catch {
+      return null
+    }
+  }
+
   async getAvatarIdFromOscQuery(): Promise<string | null> {
     const logFile = this.getCurrentLog()
     if (!logFile) {
@@ -182,12 +292,9 @@ export class VRChatLogMonitor {
     }
 
     try {
-      const logStart = await readLog(logFile.path, MAX_LOG_READ, true)
-      const matches = Array.from(
-        logStart.matchAll(/Advertising Service VRChat-Client-\S+ of type OSCQuery on (\d+)/g)
-      )
-      const port = Number(matches.at(-1)?.[1])
-      if (!Number.isInteger(port) || port < 1 || port > 65535) {
+      const ads = await this.readOscAdvertisements(logFile)
+      const port = ads.oscQueryPort
+      if (!port) {
         return null
       }
 

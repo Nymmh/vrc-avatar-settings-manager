@@ -1,4 +1,22 @@
-# Version ?
+# Version 1.3.0 - 2026-12-24
+
+## Changes
+
+- OSCQuery now early starts
+
+## Additions
+
+- Added an OSC Ports section in the Settings to change the Send and Receive ports
+- - Comes with a Test Connection and Reset buttons
+- Added an Open OSC Settings button on the waiting screen when OSC has trouble connecting
+- OSC will now automatically try network adapters and ports if it fails to connect
+
+## Fixes
+
+- Settings button is now always visible
+- Fixed OSC failing to connect on computers with multiple network adaptors
+
+# Version 1.2.4 - 2026-12-18
 
 ## Changes
 

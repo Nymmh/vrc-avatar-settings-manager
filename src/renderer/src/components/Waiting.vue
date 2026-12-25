@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { onUnmounted, ref, watch } from 'vue'
 import type { OSCStartupStatus } from '../../../types/oscStartupStatus'
+import { handleChangeView } from '@renderer/composables/changeView'
 import Button from './Button.vue'
 
 const props = defineProps<{ status: OSCStartupStatus }>()
@@ -62,9 +63,12 @@ const skipVRChatCheck = async (): Promise<void> => {
       If OSC is already enabled, switch to another avatar, then back.<br />Avatar data loads when
       VRChat sends an OSC response.
     </p>
-    <p v-else-if="status.state === 'ready'">
+    <p v-else-if="status.state === 'ready'" class="waiting__help">
       If your avatar is already loaded, switch to another avatar, then back.
     </p>
+    <div v-if="status.state === 'failed' || status.state === 'retrying'" class="waiting__skip">
+      <Button label="Open OSC Settings" :small="true" @click="handleChangeView('Settings')" />
+    </div>
   </div>
 </template>
 

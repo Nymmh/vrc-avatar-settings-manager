@@ -1,5 +1,6 @@
 import type { AppUpdateStatus } from './appUpdate'
 import type { OSCStartupStatus } from './oscStartupStatus'
+import type { OSCPortSettings, OSCPortStatus, OSCPortTestResult } from './oscPorts'
 import type { saveConfigInterface } from './saveConfigInterface'
 import type { loadConfigInterface } from './loadConfigInterface'
 
@@ -29,6 +30,11 @@ interface appInvokeInterface {
   setLowPerformanceModeSetting: (value: boolean) => boolean
   checkForAppUpdates: () => AppUpdateStatus
   installAppUpdate: () => operationResultInterface
+  getOSCPortSettings: () => OSCPortStatus
+  setOSCPortSettings: (
+    settings: OSCPortSettings
+  ) => operationResultInterface & { status?: OSCPortStatus }
+  testOSCPortConnection: (settings: OSCPortSettings) => OSCPortTestResult
 }
 
 export interface savedPresetInterface {

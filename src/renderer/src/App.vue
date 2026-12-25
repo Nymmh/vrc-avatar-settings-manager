@@ -511,14 +511,16 @@ onUnmounted(() => {
   align-items: center;
   contain: layout style;
   display: flex;
+  flex: 1;
   flex-flow: column;
   gap: 16px;
-  height: 94%;
   justify-content: center;
+  min-height: 0;
   overflow: hidden;
   padding-left: 16px;
   padding-right: 16px;
   pointer-events: auto;
+  width: 100%;
 
   &__wrapper {
     height: 100%;

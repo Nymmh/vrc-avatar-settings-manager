@@ -1,10 +1,18 @@
 <script lang="ts" setup>
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import type { AppUpdateStatus } from '../../../types/appUpdate'
+import type { OSCPortSettings, OSCPortTestResult } from '../../../types/oscPorts'
+import {
+  DEFAULT_OSC_RECEIVE_PORT,
+  DEFAULT_OSC_SEND_PORT,
+  isDefaultOSCPortSettings,
+  validateOSCPortSettings
+} from '../../../helpers/oscPorts'
 import { appStorage } from '../composables/appStorage'
 import { handleChangeView } from '@renderer/composables/changeView'
 import Button from '../components/Button.vue'
 import Card from '../components/Card.vue'
+import InputText from '../components/InputText.vue'
 import { OverlayScrollbarsComponent } from 'overlayscrollbars-vue'
 
 const appStore = appStorage()
@@ -12,7 +20,27 @@ const appStore = appStorage()
 let intervalLogUpdate: number | null = null
 let cleanupParameterRate: (() => void) | null = null
 let cleanupAppUpdate: (() => void) | null = null
+let cleanupOSCStartup: (() => void) | null = null
 const logFileSize = ref('0MB')
+const savedOscPorts = ref<OSCPortSettings>({
+  sendPort: DEFAULT_OSC_SEND_PORT,
+  receivePort: DEFAULT_OSC_RECEIVE_PORT
+})
+const activeOscReceivePort = ref<number | null>(null)
+const sendPortInput = ref(String(DEFAULT_OSC_SEND_PORT))
+const receivePortInput = ref('')
+const isSavingOscPorts = ref(false)
+const isTestingOscPorts = ref(false)
+const oscPortError = ref('')
+const oscPortTestResult = ref<OSCPortTestResult | null>(null)
+
+const showResetOscPorts = computed(() => {
+  const savedChanged = !isDefaultOSCPortSettings(savedOscPorts.value)
+  const draftChanged =
+    sendPortInput.value.trim() !== String(DEFAULT_OSC_SEND_PORT) ||
+    receivePortInput.value.trim() !== ''
+  return savedChanged || draftChanged
+})
 const appVersion = ref('')
 const updateStatus = ref<AppUpdateStatus>({
   state: 'idle',
@@ -256,6 +284,147 @@ const handleImport = async (): Promise<void> => {
   })
 }
 
+const handlePortInput = ({ id, value }: { id: string; value: string }): void => {
+  oscPortError.value = ''
+  oscPortTestResult.value = null
+
+  if (id === 'osc-send-port') {
+    sendPortInput.value = value
+  } else if (id === 'osc-receive-port') {
+    receivePortInput.value = value
+  }
+}
+
+const getOSCPortSettings = async (): Promise<void> => {
+  const status = await window.appApi.getOSCPortSettings()
+  savedOscPorts.value = {
+    sendPort: status.sendPort,
+    receivePort: status.receivePort
+  }
+
+  activeOscReceivePort.value = status.activeReceivePort
+  sendPortInput.value = String(status.sendPort)
+  receivePortInput.value = status.receivePort === null ? '' : String(status.receivePort)
+}
+
+const handleSaveOscPorts = async (): Promise<void> => {
+  if (isSavingOscPorts.value || isTestingOscPorts.value) return
+  oscPortError.value = ''
+  oscPortTestResult.value = null
+
+  const { settings, error } = validateOSCPortSettings({
+    sendPort: sendPortInput.value,
+    receivePort: receivePortInput.value
+  })
+
+  if (!settings) {
+    oscPortError.value = error ?? 'Invalid OSC port settings'
+    return
+  }
+
+  isSavingOscPorts.value = true
+  try {
+    const res = await window.appApi.setOSCPortSettings(settings)
+    if (res.success) {
+      savedOscPorts.value = { ...settings }
+      sendPortInput.value = String(settings.sendPort)
+      receivePortInput.value = settings.receivePort === null ? '' : String(settings.receivePort)
+
+      if (res.status) activeOscReceivePort.value = res.status.activeReceivePort
+
+      emit('notification', {
+        type: 'success',
+        title: 'OSC Ports Saved',
+        text: res.message
+      })
+    } else {
+      oscPortError.value = res.message ?? 'Could not save OSC ports'
+      emit('notification', {
+        type: 'error',
+        title: 'OSC Ports Update Failed',
+        text: res.message
+      })
+    }
+  } finally {
+    isSavingOscPorts.value = false
+  }
+}
+
+const handleTestOscPorts = async (): Promise<void> => {
+  if (isSavingOscPorts.value || isTestingOscPorts.value) return
+  oscPortError.value = ''
+  oscPortTestResult.value = null
+
+  const { settings, error } = validateOSCPortSettings({
+    sendPort: sendPortInput.value,
+    receivePort: receivePortInput.value
+  })
+
+  if (!settings) {
+    oscPortError.value = error ?? 'Invalid OSC port settings'
+    return
+  }
+
+  isTestingOscPorts.value = true
+  try {
+    const res = await window.appApi.testOSCPortConnection(settings)
+    oscPortTestResult.value = res
+
+    emit('notification', {
+      type: res.success ? 'success' : 'error',
+      title: res.success ? 'OSC Connection OK' : 'OSC Connection Test Failed',
+      text: res.message
+    })
+  } finally {
+    isTestingOscPorts.value = false
+  }
+}
+
+const handleResetOscPorts = async (): Promise<void> => {
+  if (isSavingOscPorts.value || isTestingOscPorts.value) return
+  oscPortError.value = ''
+  oscPortTestResult.value = null
+
+  const defaults: OSCPortSettings = {
+    sendPort: DEFAULT_OSC_SEND_PORT,
+    receivePort: DEFAULT_OSC_RECEIVE_PORT
+  }
+
+  if (isDefaultOSCPortSettings(savedOscPorts.value)) {
+    sendPortInput.value = String(defaults.sendPort)
+    receivePortInput.value = ''
+    return
+  }
+
+  isSavingOscPorts.value = true
+  try {
+    const res = await window.appApi.setOSCPortSettings(defaults)
+
+    if (res.success) {
+      savedOscPorts.value = defaults
+      sendPortInput.value = String(defaults.sendPort)
+      receivePortInput.value = ''
+
+      if (res.status) activeOscReceivePort.value = res.status.activeReceivePort
+
+      emit('notification', {
+        type: 'success',
+        title: 'OSC Ports Reset',
+        text: 'Restored default OSC ports (9000 / Auto)'
+      })
+    } else {
+      oscPortError.value = res.message ?? 'Could not reset OSC ports'
+      emit('notification', {
+        type: 'error',
+        title: 'OSC Ports Reset Failed',
+        text: res.message
+      })
+    }
+  } finally {
+    isSavingOscPorts.value = false
+  }
+}
+
 const getAppVersion = async (): Promise<void> => {
   appVersion.value = await window.appApi.appVersion()
 }
@@ -337,6 +506,12 @@ const handleInstallUpdate = async (): Promise<void> => {
 onMounted(() => {
   getAppVersion()
   subscribeToAppUpdates()
+  getOSCPortSettings()
+  cleanupOSCStartup = window.appApi.onOSCStartupStatus(() => {
+    void window.appApi.getOSCPortSettings().then((status) => {
+      activeOscReceivePort.value = status.activeReceivePort
+    })
+  })
   getLogFileSize()
   getSaveFaceTrackingSetting()
   getCopyForDiscordSetting()
@@ -354,6 +529,7 @@ onUnmounted(() => {
   }
   cleanupParameterRate?.()
   cleanupAppUpdate?.()
+  cleanupOSCStartup?.()
 })
 
 const openTerms = (): void => {
@@ -383,6 +559,70 @@ const emit = defineEmits(['notification'])
           <h2 class="settings__title">
             Incoming: <span>{{ updateRate }}</span>
           </h2>
+        </Card>
+        <Card>
+          <div class="settings__content">
+            <h2 class="settings__title">OSC Ports</h2>
+            <div class="settings__card-content">
+              <div class="settings__ports-inputs">
+                <InputText
+                  id="osc-send-port"
+                  label="Send Port:"
+                  placeholder="9000"
+                  :model-value="sendPortInput"
+                  :instant="true"
+                  @update:model-value="handlePortInput"
+                />
+                <InputText
+                  id="osc-receive-port"
+                  label="Receive Port:"
+                  placeholder="Auto"
+                  :model-value="receivePortInput"
+                  :instant="true"
+                  @update:model-value="handlePortInput"
+                />
+              </div>
+              <p class="settings__port-hint">
+                Default is Send 9000 and Receive Auto. Leave Receive empty unless you changed
+                VRChat's OSC ports.
+                <span v-if="activeOscReceivePort !== null">
+                  Current receive port: {{ activeOscReceivePort }}.
+                </span>
+              </p>
+              <p v-if="oscPortError" class="settings__port-status failed">
+                {{ oscPortError }}
+              </p>
+              <p
+                v-else-if="oscPortTestResult"
+                :class="['settings__port-status', oscPortTestResult.success ? 'success' : 'failed']"
+              >
+                {{ oscPortTestResult.message }}
+              </p>
+              <div class="settings__card-button-group settings__card-button-group--centered">
+                <Button
+                  :label="isSavingOscPorts ? 'Saving...' : 'Save'"
+                  :small="true"
+                  :hero="true"
+                  tooltip="Save these ports and reconnect OSC"
+                  @click="handleSaveOscPorts"
+                />
+                <Button
+                  :label="isTestingOscPorts ? 'Testing...' : 'Test Connection'"
+                  :small="true"
+                  tooltip="Check if ASM can talk to VRChat using these ports"
+                  @click="handleTestOscPorts"
+                />
+                <Button
+                  v-if="showResetOscPorts"
+                  label="Reset"
+                  :small="true"
+                  :error="true"
+                  tooltip="Reset ports back to the default (9000 / Auto)"
+                  @click="handleResetOscPorts"
+                />
+              </div>
+            </div>
+          </div>
         </Card>
         <div class="settings__cards-row settings__card-row--fit">
           <Card additional-class="card--fit">
@@ -618,6 +858,29 @@ const emit = defineEmits(['notification'])
     &--centered {
       justify-content: center;
     }
+  }
+
+  &__ports-inputs {
+    display: flex;
+    flex-flow: column;
+    gap: 12px;
+    width: 100%;
+  }
+
+  &__port-hint {
+    font-size: 0.85rem;
+    margin: 0;
+    max-width: 520px;
+    opacity: 0.75;
+    text-align: center;
+  }
+
+  &__port-status {
+    font-size: 0.9rem;
+    font-weight: 600;
+    margin: 0;
+    max-width: 520px;
+    text-align: center;
   }
 }
 </style>

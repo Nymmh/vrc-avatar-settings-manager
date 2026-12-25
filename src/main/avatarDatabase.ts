@@ -29,9 +29,9 @@ export function avatarDatabase(log: Logger): DBType {
 function migrateAvatarDatabase(db: DBType, log: Logger): void {
   let version = db.pragma('user_version', { simple: true }) as number
 
-  if (version > 6) {
+  if (version > 7) {
     throw new Error(
-      `Database version ${version} is newer than supported version 6. Update the app to open it.`
+      `Database version ${version} is newer than supported version 7. Update the app to open it.`
     )
   }
 
@@ -166,5 +166,19 @@ function migrateAvatarDatabase(db: DBType, log: Logger): void {
 
     version = 6
     log.info('Meow Storage upgraded to version 6')
+  }
+
+  if (version === 6) {
+    log.info('Upgrading Meow Storage to version 7...')
+
+    db.transaction(() => {
+      db.prepare(
+        `INSERT OR IGNORE INTO settings (key, value) VALUES ('oscSendPort', '9000'), ('oscReceivePort', '')`
+      ).run()
+      db.pragma('user_version = 7')
+    })()
+
+    version = 7
+    log.info('Meow Storage upgraded to version 7')
   }
 }
